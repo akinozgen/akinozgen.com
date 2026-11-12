@@ -32,8 +32,12 @@ export interface Round {
   /** Where to file the result, and what counts as the previous round for a streak. */
   statsKey: string;
   sequence: number;
-  /** Countries that can be named this round; the endless mode narrows it. */
-  allowed: readonly string[];
+  /**
+   * Countries the player took off the map themselves (endless: left out, or
+   * the hubs in hard mode). They are found but refused, so typing one never
+   * costs a guess; every other country can be tried, on the map or not.
+   */
+  refused: readonly string[];
 }
 
 export interface Game {

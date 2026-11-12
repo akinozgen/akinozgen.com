@@ -45,6 +45,7 @@ export function EndPanel({
 
   const aside = [
     perfect ? t("perfectTag") : null,
+    puzzle.hard ? t("hardTag") : null,
     game.hints.length > 0 ? plural(t, game.hints.length, "hintTagOne", "hintTagMany") : null,
   ].filter((x): x is string => x !== null);
   const share = shareText(puzzle, puzzleTitle(puzzle, t), game.results, game.status, aside);

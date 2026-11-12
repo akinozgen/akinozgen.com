@@ -85,3 +85,14 @@ export function bestMatches<T>(
   const exact = rankAll(matchRank);
   return exact.length > 0 ? exact : rankAll(typoRank);
 }
+
+/**
+ * How well one item matches, on the scale bestMatches sorts by: any match as
+ * typed ahead of any near miss; lower is better, null for none.
+ */
+export function overallRank(needle: string, own: string, others: readonly string[]): number | null {
+  const exact = matchRank(needle, own, others);
+  if (exact !== null) return exact;
+  const typo = typoRank(needle, own, others);
+  return typo === null ? null : 100 + typo;
+}

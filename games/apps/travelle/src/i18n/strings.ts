@@ -26,6 +26,7 @@ const en = {
 
   guessLabel: "Guess a country",
   guessPlaceholder: "Name a country…",
+  offMap: "{country} — taken off this map",
   roundOver: "Round over",
   noGuessesYet:
     "Nothing yet. Start from whichever end has fewer ways out — that is usually the island, the peninsula, or the country hemmed in by two neighbours.",
@@ -66,6 +67,7 @@ const en = {
   statBest: "Best",
   importedNote: "Games imported from this device: {n}",
   perfectTag: "perfect",
+  hardTag: "hard",
   hintTagOne: "1 hint",
   hintTagMany: "{n} hints",
 
@@ -77,6 +79,10 @@ const en = {
   rangeFrom: "From",
   rangeTo: "To",
   guessesUnit: "guesses",
+  hardMode: "Hard mode",
+  hardModeHint: "Fewer shortcuts",
+  hardModeSwitch: "Leave out the big crossroads",
+  hardModeNote: "Off the map: {countries}. Routes get longer, and the obvious way round is gone.",
   leaveOut: "Leave countries out",
   leaveOutHint: "Off the map entirely, routes included",
   leaveOutPlaceholder: "Type a country name…",
@@ -145,6 +151,7 @@ const tr: Dict = {
 
   guessLabel: "Ülke tahmin et",
   guessPlaceholder: "Bir ülke yaz…",
+  offMap: "{country} — haritadan kaldırıldı",
   roundOver: "Tur bitti",
   noGuessesYet:
     "Henüz bir şey yok. Çıkışı az olan uçtan başla — genelde ada, yarımada ya da iki komşuya sıkışmış ülkedir.",
@@ -185,6 +192,7 @@ const tr: Dict = {
   statBest: "En iyi",
   importedNote: "{n} oyun bu cihazdan aktarıldı",
   perfectTag: "kusursuz",
+  hardTag: "zor",
   hintTagOne: "1 ipucu",
   hintTagMany: "{n} ipucu",
 
@@ -196,6 +204,10 @@ const tr: Dict = {
   rangeFrom: "En az",
   rangeTo: "En çok",
   guessesUnit: "tahmin",
+  hardMode: "Zor mod",
+  hardModeHint: "Kestirmeler kalkar",
+  hardModeSwitch: "Büyük kavşakları kaldır",
+  hardModeNote: "Haritadan kalkanlar: {countries}. Güzergâhlar uzar, bariz yol kalmaz.",
   leaveOut: "Hariç tutulacak ülkeler",
   leaveOutHint: "Haritadan tamamen kalkar, güzergâh dahil",
   leaveOutPlaceholder: "Ülke adı yaz…",
@@ -261,6 +273,7 @@ const de: Dict = {
 
   guessLabel: "Land raten",
   guessPlaceholder: "Ein Land nennen…",
+  offMap: "{country} — von der Karte genommen",
   roundOver: "Runde vorbei",
   noGuessesYet:
     "Noch nichts. Fang an dem Ende an, das weniger Auswege hat — meist die Insel, die Halbinsel oder das Land zwischen zwei Nachbarn.",
@@ -301,6 +314,7 @@ const de: Dict = {
   statBest: "Beste",
   importedNote: "Von diesem Gerät übernommene Spiele: {n}",
   perfectTag: "perfekt",
+  hardTag: "schwer",
   hintTagOne: "1 Hinweis",
   hintTagMany: "{n} Hinweise",
 
@@ -312,6 +326,10 @@ const de: Dict = {
   rangeFrom: "Von",
   rangeTo: "Bis",
   guessesUnit: "Versuche",
+  hardMode: "Schwerer Modus",
+  hardModeHint: "Weniger Abkürzungen",
+  hardModeSwitch: "Große Drehkreuze weglassen",
+  hardModeNote: "Nicht auf der Karte: {countries}. Die Routen werden länger, der naheliegende Weg fällt weg.",
   leaveOut: "Länder weglassen",
   leaveOutHint: "Ganz von der Karte, auch als Zwischenstation",
   leaveOutPlaceholder: "Ländernamen eingeben…",
@@ -377,6 +395,7 @@ const es: Dict = {
 
   guessLabel: "Adivina un país",
   guessPlaceholder: "Escribe un país…",
+  offMap: "{country} — quitado del mapa",
   roundOver: "Ronda terminada",
   noGuessesYet:
     "Nada todavía. Empieza por el extremo con menos salidas: suele ser la isla, la península o el país encajado entre dos vecinos.",
@@ -417,6 +436,7 @@ const es: Dict = {
   statBest: "Mejor",
   importedNote: "Partidas importadas de este dispositivo: {n}",
   perfectTag: "perfecto",
+  hardTag: "difícil",
   hintTagOne: "1 pista",
   hintTagMany: "{n} pistas",
 
@@ -428,6 +448,10 @@ const es: Dict = {
   rangeFrom: "Desde",
   rangeTo: "Hasta",
   guessesUnit: "intentos",
+  hardMode: "Modo difícil",
+  hardModeHint: "Menos atajos",
+  hardModeSwitch: "Quitar los grandes cruces",
+  hardModeNote: "Fuera del mapa: {countries}. Las rutas se alargan y el camino obvio desaparece.",
   leaveOut: "Países fuera del mapa",
   leaveOutHint: "Fuera del todo, también como paso intermedio",
   leaveOutPlaceholder: "Escribe un país…",
@@ -493,6 +517,7 @@ const fr: Dict = {
 
   guessLabel: "Devinez un pays",
   guessPlaceholder: "Nommez un pays…",
+  offMap: "{country} — retiré de la carte",
   roundOver: "Manche terminée",
   noGuessesYet:
     "Rien encore. Partez du bout qui a le moins d'issues : souvent l'île, la péninsule ou le pays coincé entre deux voisins.",
@@ -533,6 +558,7 @@ const fr: Dict = {
   statBest: "Record",
   importedNote: "Parties importées de cet appareil : {n}",
   perfectTag: "parfait",
+  hardTag: "difficile",
   hintTagOne: "1 indice",
   hintTagMany: "{n} indices",
 
@@ -544,6 +570,10 @@ const fr: Dict = {
   rangeFrom: "De",
   rangeTo: "À",
   guessesUnit: "essais",
+  hardMode: "Mode difficile",
+  hardModeHint: "Moins de raccourcis",
+  hardModeSwitch: "Retirer les grands carrefours",
+  hardModeNote: "Hors de la carte : {countries}. Les itinéraires s’allongent et le chemin évident disparaît.",
   leaveOut: "Pays à retirer",
   leaveOutHint: "Hors de la carte, étapes comprises",
   leaveOutPlaceholder: "Tapez un nom de pays…",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import publicData from "../data/public.json" with { type: "json" };
-import { borderGraph } from "../src/index.ts";
+import { borderGraph, HUBS } from "../src/index.ts";
 import { type DailyPuzzle, type EndlessResponse, handleTravelle, type Verdict } from "../src/server/api.ts";
 
 const graph = borderGraph();
@@ -108,10 +108,43 @@ describe("endless", () => {
     for (const id of verdict.solution!) expect(graph.region(id).continent).toBe("Africa");
   });
 
+  it("marks a guess from off the map wrong, and plays on", async () => {
+    const africa = 1 << 2;
+    const puzzle = ((await call("endless", { seed: "42", c: String(africa), min: "4", max: "6" })).body as EndlessResponse).puzzle!;
+    const verdict = (await call("judge", { k: puzzle.key, g: "france" })).body as Verdict;
+    expect(verdict.results).toEqual([{ region: "france", mark: "wrong" }]);
+    expect(verdict.status).toBe("playing");
+  });
+
   it("is the same round for the same seed", async () => {
     const a = await call("endless", { seed: "7" });
     const b = await call("endless", { seed: "7" });
     expect(a.body).toEqual(b.body);
+  });
+
+  it("draws only rounds that can be finished without the hubs (hard mode)", async () => {
+    const hubs = new Set<string>(HUBS);
+    let served = 0;
+    for (let mask = 1; mask <= 63; mask++) {
+      for (const [min, max] of [[3, 8], [1, 3], [6, 12]]) {
+        for (let seed = 0; seed < 4; seed++) {
+          const reply = (await call("endless", { seed: String(mask * 100 + seed), c: String(mask), min: String(min), max: String(max), x: HUBS.join(",") }))
+            .body as EndlessResponse;
+          const puzzle = reply.puzzle;
+          if (!puzzle) continue;
+          served++;
+          expect(hubs.has(puzzle.start) || hubs.has(puzzle.end)).toBe(false);
+          expect(puzzle.shortest).toBeGreaterThanOrEqual(min);
+          expect(puzzle.shortest).toBeLessThanOrEqual(max);
+          // Played out along the server's own route, with no hub on it, it is won.
+          const route = ((await call("judge", { k: puzzle.key, s: "1" })).body as Verdict).solution!;
+          expect(route.some((id) => hubs.has(id))).toBe(false);
+          const verdict = (await call("judge", { k: puzzle.key, g: route.join(",") })).body as Verdict;
+          expect(verdict.status).toBe("won");
+        }
+      }
+    }
+    expect(served).toBeGreaterThan(400);
   });
 
   it("says when nothing on the map fits", async () => {

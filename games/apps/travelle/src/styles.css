@@ -971,6 +971,16 @@ body {
   background: color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
+/* A country the player took off the map: found, so they know, but not a guess. */
+.search__option.is-off {
+  color: var(--ink-soft);
+  cursor: not-allowed;
+}
+
+.search__option.is-off.is-active {
+  background: color-mix(in srgb, var(--ink-soft) 12%, transparent);
+}
+
 .notice {
   margin: 8px 0 0;
   color: var(--detour);
@@ -1437,6 +1447,13 @@ body {
 
 .toggles--removed {
   margin-top: 10px;
+}
+
+.setup__note {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-soft);
 }
 
 /* On reads as a solid, ticked pill; off as a dashed, faded one, so the state

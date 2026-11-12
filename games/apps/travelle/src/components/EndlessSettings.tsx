@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { CONTINENTS, type Endless } from "../game/endless.ts";
+import { CONTINENTS, type Endless, HUBS } from "../game/endless.ts";
 import { PLAYABLE } from "../game/regions.ts";
 import { useLocale } from "../i18n/index.tsx";
 import type { StringKey } from "../i18n/strings.ts";
@@ -82,7 +82,11 @@ export function EndlessSettings({
   onClose: () => void;
 }): React.ReactElement {
   const { settings, update, reset, inPlay, longest } = endless;
-  const { t, name } = useLocale();
+  const { t, name, language } = useLocale();
+  const hubs = useMemo(
+    () => new Intl.ListFormat(language, { type: "conjunction" }).format(HUBS.map((id) => name(id))),
+    [language, name],
+  );
   // The list stretches to cover whatever is currently selected, so narrowing
   // the map never leaves a select showing a value it can no longer offer.
   const lengths = useMemo(() => {
@@ -141,6 +145,28 @@ export function EndlessSettings({
             );
           })}
         </div>
+      </div>
+
+      <div className="setup__section">
+        <div className="setup__head">
+          <h3 className="setup__title">{t("hardMode")}</h3>
+          <p className="setup__aside">{t("hardModeHint")}</p>
+        </div>
+        <div className="toggles">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.hard}
+            className={`toggle${settings.hard ? " is-on" : ""}`}
+            onClick={() => update({ hard: !settings.hard })}
+          >
+            <span className="toggle__tick" aria-hidden="true">
+              {settings.hard ? "✓" : "+"}
+            </span>
+            {t("hardModeSwitch")}
+          </button>
+        </div>
+        <p className="setup__note">{t("hardModeNote", { countries: hubs })}</p>
       </div>
 
       <div className="setup__section">

@@ -14,6 +14,8 @@ export interface Puzzle {
   date?: string;
   /** Endless only: the continents in play, or undefined for the whole world. */
   scope?: string[];
+  /** Endless only: drawn in hard mode, with the big crossroads off the map. */
+  hard?: boolean;
   start: string;
   end: string;
   shortest: number;
@@ -53,12 +55,14 @@ export function fromEndless(
   round: number,
   seed: number,
   scope: string[] | undefined,
+  hard = false,
 ): Puzzle {
   return {
     id: `endless:${seed}`,
     kind: "endless",
     number: round,
     scope,
+    ...(hard ? { hard } : {}),
     start: endless.start,
     end: endless.end,
     shortest: endless.shortest,

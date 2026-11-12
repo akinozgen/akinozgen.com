@@ -78,7 +78,53 @@ describe("endless mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     const guessBox = await screen.findByLabelText("Guess a country");
     fireEvent.change(guessBox, { target: { value: "Egypt" } });
-    expect(guessBox.parentElement?.querySelector(".search__list")).toBeNull();
+    // Found, so the player knows why, but refused: Enter costs nothing.
+    const options = guessBox.parentElement!.querySelectorAll(".search__option");
+    expect(options[0]?.textContent).toBe("Egypt — taken off this map");
+    fireEvent.keyDown(guessBox, { key: "Enter" });
+    expect(document.querySelectorAll(".guesses li")).toHaveLength(0);
+    expect((guessBox as HTMLInputElement).value).toBe("Egypt");
+  });
+
+  it("still takes a guess from a continent switched off: it is just wrong", async () => {
+    render(<App />);
+    await openEndless();
+    for (const continent of ["Europe", "Asia", "North America", "South America", "Oceania"]) {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${continent}`) }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(continentOf(endpoints()[0])).toBe("Africa"));
+    const guessBox = await screen.findByLabelText("Guess a country");
+    fireEvent.change(guessBox, { target: { value: "France" } });
+    const first = guessBox.parentElement!.querySelector(".search__option");
+    expect(first?.textContent).toBe("France");
+    expect(first?.getAttribute("aria-disabled")).toBeNull();
+    fireEvent.keyDown(guessBox, { key: "Enter" });
+    await waitFor(() => expect(document.querySelectorAll(".guesses li")).toHaveLength(1));
+  });
+
+  it("plays hard mode without the big crossroads, and refuses them as guesses", async () => {
+    render(<App />);
+    await openEndless();
+    const hard = screen.getByRole("switch", { name: "Leave out the big crossroads" });
+    fireEvent.click(hard);
+    expect(hard.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(/Off the map: Russia, China, Brazil/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(document.querySelector(".prompt__meta")?.textContent).toMatch(/· hard ·/));
+    const hubs = ["Russia", "China", "Brazil", "Germany"];
+    for (const name of endpoints()) expect(hubs).not.toContain(name);
+
+    const guessBox = await screen.findByLabelText("Guess a country");
+    // "Russia" must not slide to Rwanda, nor "Rusia" either.
+    for (const typed of ["Russia", "Rusia", "Germ"]) {
+      fireEvent.change(guessBox, { target: { value: typed } });
+      const first = guessBox.parentElement!.querySelector(".search__option");
+      expect(first?.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.keyDown(guessBox, { key: "Enter" });
+      expect(document.querySelectorAll(".guesses li")).toHaveLength(0);
+    }
+    expect(JSON.parse(localStorage.getItem("travle:endless:settings:v1")!).hard).toBe(true);
   });
 
   it("says so rather than inventing a puzzle it cannot make", async () => {

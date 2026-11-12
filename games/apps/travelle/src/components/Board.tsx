@@ -55,7 +55,6 @@ export function Board({
     return entries;
   }, [puzzle.start, puzzle.end, game.results, game.hints, game.nextRegion, game.endpointNeighbours, name]);
 
-  const guessable = round.allowed;
 
   return (
     <>
@@ -89,7 +88,7 @@ export function Board({
                 <SearchBar
                   disabled={over}
                   busy={game.pending}
-                  allowed={guessable}
+                  refused={round.refused}
                   taken={[puzzle.start, puzzle.end, ...game.guesses]}
                   onGuess={(regionId) => {
                     const outcome = game.guess(regionId);

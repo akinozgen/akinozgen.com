@@ -53,6 +53,15 @@ export const CONTINENTS = [
   "Oceania",
 ] as const;
 
+/**
+ * The crossroads endless hard mode lifts off the map: the countries that
+ * shorten routes on their own continent the most, measured by how much
+ * longer the average shortest route gets without each (Brazil roughly doubles
+ * South America's). None of them strands a neighbour but Mongolia, and the
+ * puzzle draw keeps to what is still connected.
+ */
+export const HUBS = ["russia", "china", "brazil", "democratic-republic-of-the-congo", "germany"] as const;
+
 /** A set of continents as a bitmask over CONTINENTS — compact enough for a URL. */
 export function continentMask(continents: Iterable<string>): number {
   let mask = 0;

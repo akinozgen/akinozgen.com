@@ -11,13 +11,11 @@ import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { useLocale } from "./i18n/index.tsx";
 import { useDaily } from "./game/daily.ts";
 import { DAILY_STATS_KEY } from "./game/records.ts";
-import { PLAYABLE } from "./game/regions.ts";
 import { useGame, useRecord, type Round } from "./game/useGame.ts";
 
 const MODES = ["daily", "endless"] as const;
 type Mode = (typeof MODES)[number];
 
-const EVERYWHERE = PLAYABLE.map((region) => region.id);
 function readMode(): Mode {
   const hash = window.location.hash.replace(/^#\/?/, "");
   return MODES.includes(hash as Mode) ? (hash as Mode) : "daily";
@@ -56,13 +54,13 @@ export function App(): React.ReactElement {
           puzzle: daily.puzzle,
           statsKey: DAILY_STATS_KEY,
           sequence: daily.puzzle.number,
-          allowed: EVERYWHERE,
+          refused: [],
         }
       : endless.puzzle && {
           puzzle: endless.puzzle,
           statsKey: ENDLESS_STATS_KEY,
           sequence: endless.round,
-          allowed: endless.allowed,
+          refused: endless.refused,
         };
 
   const failed = mode === "daily" ? daily.failed : endless.failed;

@@ -1,11 +1,11 @@
 import { readJson, writeJson } from "@travelle/core";
-import { CONTINENTS, continentMask } from "@travelle/geo/client";
+import { CONTINENTS, continentMask, HUBS } from "@travelle/geo/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { fetchEndless } from "./api.ts";
 import { fromEndless, type Puzzle } from "./puzzle.ts";
-import { mapSummary, PLAYABLE } from "./regions.ts";
+import { mapSummary } from "./regions.ts";
 
-export { CONTINENTS };
+export { CONTINENTS, HUBS };
 
 export interface EndlessSettings {
   /** Continents left on the map. Everything else is lifted off it entirely. */
@@ -14,6 +14,8 @@ export interface EndlessSettings {
   excluded: string[];
   minLength: number;
   maxLength: number;
+  /** Hard mode: the big crossroads (HUBS) are off the map as well. */
+  hard: boolean;
 }
 
 export const defaultSettings: EndlessSettings = {
@@ -21,7 +23,13 @@ export const defaultSettings: EndlessSettings = {
   excluded: [],
   minLength: 3,
   maxLength: 8,
+  hard: false,
 };
+
+/** Everything off the map: the player's own picks, and in hard mode the crossroads. */
+export function leftOut(settings: EndlessSettings): string[] {
+  return settings.hard ? [...new Set([...settings.excluded, ...HUBS])] : settings.excluded;
+}
 
 const SETTINGS_KEY = "travle:endless:settings:v1";
 const RUN_KEY = "travle:endless:run:v1";
@@ -38,8 +46,8 @@ export interface Endless {
   settings: EndlessSettings;
   update: (patch: Partial<EndlessSettings>) => void;
   reset: () => void;
-  /** Countries that can still be named on the map as filtered. */
-  allowed: string[];
+  /** Countries the player took off the map: refused as guesses, so none is wasted on one. */
+  refused: string[];
   /** Null while loading, or when the filter leaves no pair at the requested difficulty. */
   puzzle: Puzzle | null;
   loading: boolean;
@@ -64,13 +72,9 @@ export function useEndless(active: boolean): Endless {
 
   const mask = continentMask(settings.continents);
 
-  const allowed = useMemo(() => {
-    const continents = new Set(settings.continents);
-    const excluded = new Set(settings.excluded);
-    return PLAYABLE.filter((r) => continents.has(r.continent) && !excluded.has(r.id)).map(
-      (r) => r.id,
-    );
-  }, [settings.continents, settings.excluded]);
+  // The server is sent the hubs as left out like any other country, so the
+  // map it draws the pair on and the countries the page refuses agree exactly.
+  const excluded = useMemo(() => leftOut(settings), [settings]);
 
   // The server draws the round: only it knows which countries connect.
   useEffect(() => {
@@ -83,7 +87,7 @@ export function useEndless(active: boolean): Endless {
     fetchEndless({
       seed: run.seed,
       mask,
-      excluded: settings.excluded,
+      excluded,
       min: settings.minLength,
       max: settings.maxLength,
     })
@@ -91,14 +95,14 @@ export function useEndless(active: boolean): Endless {
         if (!live) return;
         setServed({
           inPlay: reply.inPlay,
-          puzzle: reply.puzzle && fromEndless(reply.puzzle, run.round, run.seed, scope),
+          puzzle: reply.puzzle && fromEndless(reply.puzzle, run.round, run.seed, scope, settings.hard),
         });
       })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
-  }, [run, mask, settings.continents, settings.excluded, settings.minLength, settings.maxLength, attempt, active]);
+  }, [run, mask, settings.continents, excluded, settings.hard, settings.minLength, settings.maxLength, attempt, active]);
 
   const store = useCallback((next: Run) => {
     setRun(next);
@@ -140,7 +144,7 @@ export function useEndless(active: boolean): Endless {
     settings,
     update,
     reset,
-    allowed,
+    refused: excluded,
     puzzle: served?.puzzle ?? null,
     loading: served === null && !failed,
     failed,

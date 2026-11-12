@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import { bestMatches } from "@travelle/core";
-import { REGIONS } from "../game/regions.ts";
+import { bestMatches, overallRank } from "@travelle/core";
+import { PLAYABLE } from "../game/regions.ts";
 import { useLocale } from "../i18n/index.tsx";
 
 const fold = (value: string): string =>
@@ -18,6 +18,8 @@ interface Entry {
   own: string;
   /** Every language's name, folded, so any spelling finds the country. */
   keys: string[];
+  /** Taken off the map by the player: found, but not a guess. */
+  refused: boolean;
 }
 
 const MAX_SUGGESTIONS = 6;
@@ -25,7 +27,7 @@ const MAX_SUGGESTIONS = 6;
 export function SearchBar({
   disabled,
   busy = false,
-  allowed,
+  refused,
   taken,
   onGuess,
 }: {
@@ -37,8 +39,8 @@ export function SearchBar({
    * back into it after every guess.
    */
   busy?: boolean;
-  /** Countries on the map for this round — the endless mode narrows this. */
-  allowed: readonly string[];
+  /** Countries the player took off the map: shown when typed, never guessed. */
+  refused: readonly string[];
   taken: readonly string[];
   /** "busy" leaves the box as it is, to try again once the last guess lands. */
   onGuess: (regionId: string) => string;
@@ -48,31 +50,43 @@ export function SearchBar({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // Every country can be tried, whatever the endless map: one off it is
+  // simply a wrong guess, and refusing it would give its continent away.
   const entries = useMemo<Entry[]>(() => {
-    const onMap = new Set(allowed);
-    return REGIONS
-      .filter((region) => onMap.has(region.id))
-      .map((region) => ({
-        id: region.id,
-        name: name(region.id),
-        own: fold(name(region.id)),
-        keys: [...new Set(Object.values(region.names).map(fold))],
-      }));
-  }, [allowed, name]);
+    const off = new Set(refused);
+    return PLAYABLE.map((region) => ({
+      id: region.id,
+      name: name(region.id),
+      own: fold(name(region.id)),
+      keys: [...new Set(Object.values(region.names).map(fold))],
+      refused: off.has(region.id),
+    }));
+  }, [refused, name]);
 
+  // A country the player took off the map is offered only when it matches
+  // what was typed better than anything else does — first, and refused — so
+  // Enter never turns "Russia" into "Rwanda" and costs a guess.
   const suggestions = useMemo(() => {
     const open = entries.filter((entry) => !taken.includes(entry.id));
-    return bestMatches(
-      open,
-      fold(query),
+    const needle = fold(query);
+    const guessable = bestMatches(
+      open.filter((entry) => !entry.refused),
+      needle,
       (entry) => ({ own: entry.own, others: entry.keys, label: entry.name }),
       MAX_SUGGESTIONS,
       language,
     );
+    const rank = (entry: Entry): number => overallRank(needle, entry.own, entry.keys) ?? Infinity;
+    let off: Entry | null = null;
+    for (const entry of open) {
+      if (entry.refused && rank(entry) < (off ? rank(off) : Infinity)) off = entry;
+    }
+    if (!off || (guessable.length > 0 && rank(guessable[0]) <= rank(off))) return guessable;
+    return [off, ...guessable.slice(0, MAX_SUGGESTIONS - 1)];
   }, [query, entries, taken, language]);
 
   const submit = (entry: Entry | undefined): void => {
-    if (!entry || busy) return;
+    if (!entry || entry.refused || busy) return;
     if (onGuess(entry.id) === "busy") return;
     setQuery("");
     setActive(0);
@@ -119,13 +133,14 @@ export function SearchBar({
             <li key={entry.id}>
               <button
                 type="button"
-                className={`search__option${index === active ? " is-active" : ""}`}
+                className={`search__option${index === active ? " is-active" : ""}${entry.refused ? " is-off" : ""}`}
+                aria-disabled={entry.refused || undefined}
                 // Keep focus in the box: a click on an option must not steal it.
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActive(index)}
                 onClick={() => submit(entry)}
               >
-                {entry.name}
+                {entry.refused ? t("offMap", { country: entry.name }) : entry.name}
               </button>
             </li>
           ))}

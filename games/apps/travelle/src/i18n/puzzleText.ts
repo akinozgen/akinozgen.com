@@ -14,5 +14,5 @@ export function puzzleSubtitle(puzzle: Puzzle, t: Translate): string {
   const scope = puzzle.scope
     ? puzzle.scope.map((continent) => t(continent as StringKey)).join(", ")
     : t("wholeWorld");
-  return `${scope} · ${length}`;
+  return [scope, puzzle.hard ? t("hardTag") : null, length].filter(Boolean).join(" · ");
 }
