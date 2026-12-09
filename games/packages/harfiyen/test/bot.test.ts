@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { encode } from "../src/alphabet.ts";
 import { JOKER } from "../src/board.ts";
 import { chooseMove, leaveValue, type Level } from "../src/bot.ts";
-import { apply, type Game, newGame } from "../src/game.ts";
+import { activeSeats, apply, type Game, newGame } from "../src/game.ts";
 import { Lexicon } from "../src/lexicon.ts";
 import { makeRules, TILE_SET } from "../src/rules.ts";
 
@@ -78,4 +78,52 @@ describe("the computer's jokers", () => {
     const game = { ...outcome.game, bag: [], racks: [outcome.game.racks[0], [JOKER]] };
     for (const level of ["kolay", "orta", "zor"] as Level[]) expect(chooseMove(game, words[level], level).kind).toBe("play");
   });
+});
+
+/** Three or four computers play a whole game; `leave` has that seat give up at that turn. */
+function tablePlay(seed: string, players: number, leave?: { seat: number; at: number }): Game {
+  let game = newGame(seed, makeRules(seed), TILE_SET, players, players - 1);
+  for (let turn = 0; !game.over; turn++) {
+    if (turn > 300) throw new Error("game never ended");
+    if (leave && turn === leave.at) {
+      const outcome = apply(game, { kind: "resign" }, full, leave.seat);
+      if (!outcome.ok) throw new Error("resign refused");
+      game = outcome.game;
+      continue;
+    }
+    expect(game.out?.[game.turn]).toBe(false);
+    const action = chooseMove(game, common, "zor");
+    const outcome = apply(game, action, full);
+    if (!outcome.ok) throw new Error(`illegal ${action.kind}: ${JSON.stringify(outcome.refusal)}`);
+    game = outcome.game;
+  }
+  return game;
+}
+
+describe("the computer at a table of more", () => {
+  it("plays whole games of three and four to an end with places", () => {
+    for (const players of [3, 4]) {
+      const game = tablePlay(`table-${players}`, players);
+      expect(game.over).not.toBeNull();
+      expect(game.over!.places).toHaveLength(players);
+      expect(game.over!.places).toContain(1);
+      for (let seat = 0; seat < players; seat++) {
+        expect(game.log.filter((t) => t.player === seat && t.kind === "play").length).toBeGreaterThan(3);
+      }
+      // Every tile is somewhere: the board, a rack or the bag.
+      const onBoard = [...game.board.cells].filter((c) => c !== -1).length;
+      expect(onBoard + game.racks.flat().length + game.bag.length).toBe(100);
+    }
+  }, 30_000);
+
+  it("plays on without one who left, never giving them a turn", () => {
+    const game = tablePlay("table-leave", 4, { seat: 1, at: 9 });
+    expect(game.over).not.toBeNull();
+    expect(game.out).toEqual([false, true, false, false]);
+    expect(activeSeats(game)).toEqual([0, 2, 3]);
+    expect(game.log.slice(10).some((t) => t.player === 1)).toBe(false);
+    expect(game.over!.places![1]).toBe(4);
+    const onBoard = [...game.board.cells].filter((c) => c !== -1).length;
+    expect(onBoard + game.racks.flat().length + game.bag.length).toBe(100);
+  }, 30_000);
 });

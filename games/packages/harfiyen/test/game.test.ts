@@ -1,7 +1,18 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { encode } from "../src/alphabet.ts";
 import { CENTER, JOKER, type Placement, SIZE } from "../src/board.ts";
-import { type Action, apply, type Game, IDLE_HARD_LIMIT, newGame, nextIdleEnds } from "../src/game.ts";
+import { chooseMove } from "../src/bot.ts";
+import {
+  type Action,
+  activeSeats,
+  apply,
+  type Game,
+  IDLE_HARD_LIMIT,
+  newGame,
+  nextIdleEnds,
+  placesOf,
+} from "../src/game.ts";
 import { Lexicon } from "../src/lexicon.ts";
 import { classicRules, TILE_SET, VALUES } from "../src/rules.ts";
 import { loadGame, saveGame } from "../src/save.ts";
@@ -193,5 +204,211 @@ describe("two browsers", () => {
       return game;
     };
     expect(play()).toEqual(play());
+  });
+});
+
+/** A game of `players` with the ★ out of the way, each rack seven A's. */
+function table(players: number, seed = "many"): Game {
+  const game = newGame(seed, { ...classicRules(seed), star: 0 }, TILE_SET, players);
+  game.racks = game.racks.map(() => L("aaaaaaa"));
+  return game;
+}
+
+function by(game: Game, action: Action, seat: number): Game {
+  const outcome = apply(game, action, lexicon, seat);
+  if (!outcome.ok) throw new Error(`refused: ${JSON.stringify(outcome.refusal)}`);
+  return outcome.game;
+}
+
+const sorted = (tiles: readonly number[]): number[] => [...tiles].sort((a, b) => a - b);
+
+describe("three or four players", () => {
+  it("deals seven each and keeps track of who's still in", () => {
+    for (const players of [3, 4]) {
+      const game = newGame("deal", classicRules("deal"), TILE_SET, players);
+      expect(game.racks.map((r) => r.length)).toEqual(new Array(players).fill(7));
+      expect(game.bag.length).toBe(100 - 7 * players);
+      expect(game.out).toEqual(new Array(players).fill(false));
+      expect(activeSeats(game)).toEqual([...Array(players).keys()]);
+    }
+    expect(newGame("deal", classicRules("deal"), TILE_SET).out).toBeUndefined();
+  });
+
+  it("goes round every seat in turn", () => {
+    let game = table(4);
+    const turns: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      turns.push(game.turn);
+      game = must(game, { kind: "pass" });
+    }
+    expect(turns).toEqual([0, 1, 2, 3, 0]);
+  });
+
+  it("drops whoever resigns, puts their tiles back in the bag and plays on", () => {
+    const game = newGame("leave", classicRules("leave"), TILE_SET, 3);
+    const next = by(game, { kind: "resign" }, 1);
+    expect(next.over).toBeNull();
+    expect(next.out).toEqual([false, true, false]);
+    expect(next.racks[1]).toEqual([]);
+    expect(next.bag.length).toBe(game.bag.length + 7);
+    expect(sorted(next.bag)).toEqual(sorted([...game.bag, ...game.racks[1]]));
+    expect(next.log).toEqual([{ player: 1, kind: "resign" }]);
+    expect(activeSeats(next)).toEqual([0, 2]);
+    // The old game is untouched.
+    expect(game.out).toEqual([false, false, false]);
+    expect(game.racks[1].length).toBe(7);
+  });
+
+  it("leaves the turn where it was when someone else resigns, and skips them after", () => {
+    let game = by(table(3), { kind: "resign" }, 1);
+    expect(game.turn).toBe(0);
+    game = must(game, { kind: "pass" });
+    expect(game.turn).toBe(2);
+    game = must(game, { kind: "pass" });
+    expect(game.turn).toBe(0);
+    // Resigning on your own turn hands it on, past anyone who has left.
+    game = by(table(4), { kind: "resign" }, 2);
+    game = by(game, { kind: "pass" }, 0);
+    game = by(game, { kind: "resign" }, 1);
+    expect(game.turn).toBe(3);
+  });
+
+  it("refuses anything from a seat that has left", () => {
+    const game = by(table(3), { kind: "resign" }, 1);
+    for (const action of [{ kind: "resign" }, { kind: "pass" }] as Action[]) {
+      expect(apply(game, action, lexicon, 1)).toMatchObject({ ok: false, refusal: { kind: "out" } });
+    }
+  });
+
+  it("ends when one is left, and they win whatever the scores", () => {
+    let game = { ...table(3), scores: [80, 60, 10] };
+    game = by(game, { kind: "resign" }, 1);
+    game = by(game, { kind: "resign" }, 0);
+    expect(game.over).toEqual({ reason: "resign", winner: 2, leftovers: [0, 0, 0], places: [2, 3, 1] });
+    expect(game.out).toEqual([true, true, false]);
+  });
+
+  it("ends for everyone on a final resign, the one who gave up last", () => {
+    let game = { ...table(4), scores: [90, 20, 50, 50] };
+    game = by(game, { kind: "resign", final: true }, 0);
+    expect(game.over).toEqual({ reason: "resign", winner: null, leftovers: [0, 0, 0, 0], places: [4, 3, 1, 1] });
+    // Between two it's the same old resign.
+    const two = must(setUp("kalemat"), { kind: "resign", final: true });
+    expect(two.over).toEqual({ reason: "resign", winner: 1, leftovers: [0, 0] });
+  });
+
+  it("idles two rounds near the end, four with a full bag, a round being one turn each", () => {
+    for (const players of [3, 4]) {
+      let game = { ...table(players), bag: table(players).bag.slice(0, 19) };
+      for (let i = 0; i < 2 * players - 1; i++) {
+        expect(nextIdleEnds(game.idle, game.bag.length, players)).toBe(false);
+        game = must(game, { kind: "pass" });
+      }
+      expect(nextIdleEnds(game.idle, game.bag.length, players)).toBe(true);
+      game = must(game, { kind: "pass" });
+      expect(game.over?.reason).toBe("stuck");
+
+      game = table(players);
+      for (let i = 0; i < 4 * players - 1; i++) game = must(game, { kind: "pass" });
+      expect(game.over).toBeNull();
+      game = must(game, { kind: "pass" });
+      expect(game.over?.reason).toBe("stuck");
+    }
+    expect(nextIdleEnds(3, 19)).toBe(true);
+    expect(nextIdleEnds(2, 19)).toBe(false);
+  });
+
+  it("counts the limit by who's still in, but a leaving never ends it by itself", () => {
+    // Four players, seven idle turns with a low bag: one short of four's limit, past three's.
+    let game = { ...table(4), bag: table(4).bag.slice(0, 12), idle: 7 };
+    game = by(game, { kind: "resign" }, 3);
+    expect(game.over).toBeNull();
+    expect(game.idle).toBe(7);
+    expect(nextIdleEnds(game.idle, game.bag.length, activeSeats(game).length)).toBe(true);
+    game = must(game, { kind: "pass" });
+    expect(game.over?.reason).toBe("stuck");
+  });
+
+  it("ranks by score with ties sharing a place, and those who left after everyone", () => {
+    // Each leaving puts seven back: the bag ends up at nineteen.
+    let game = { ...table(4), bag: table(4).bag.slice(0, 12), scores: [99, 50, 50, 10] };
+    game = by(game, { kind: "resign" }, 0);
+    for (let i = 0; i < 6; i++) game = must(game, { kind: "pass" });
+    expect(game.over).toEqual({ reason: "stuck", winner: null, leftovers: [0, 0, 0, 0], places: [4, 1, 1, 3] });
+
+    game = { ...table(4), bag: table(4).bag.slice(0, 5), scores: [30, 40, 20, 10] };
+    game = by(game, { kind: "resign" }, 3);
+    game = by(game, { kind: "resign" }, 0);
+    for (let i = 0; i < 4; i++) game = must(game, { kind: "pass" });
+    // The one who left later places higher.
+    expect(game.over).toMatchObject({ reason: "stuck", winner: 1, places: [3, 1, 2, 4] });
+  });
+
+  it("going out takes every other rack's points", () => {
+    let game: Game = { ...table(3), bag: [] };
+    game.racks = [L("at"), L("kale"), L("ma")];
+    game = must(game, { kind: "play", placements: across("at", 7, 7) });
+    expect(game.over).toEqual({
+      reason: "out",
+      winner: 0,
+      leftovers: [v("kale") + v("ma"), -v("kale"), -v("ma")],
+      places: [1, 3, 2],
+    });
+  });
+
+  it("marks what the server did for a player", () => {
+    const pass = apply(table(3), { kind: "pass", forced: true }, lexicon);
+    expect(pass.ok && pass.turn).toEqual({ player: 0, kind: "pass", forced: true });
+    const resign = apply(table(3), { kind: "resign", forced: true }, lexicon);
+    expect(resign.ok && resign.turn).toEqual({ player: 0, kind: "resign", forced: true });
+    expect(must(table(3), { kind: "pass" }).log[0]).toEqual({ player: 0, kind: "pass" });
+  });
+
+  it("comes out the same in every browser, leavings included", () => {
+    const play = (): Game => {
+      let game = newGame("shared4", classicRules("shared4"), TILE_SET, 4, 2);
+      game = must(game, { kind: "swap", tiles: game.racks[2].slice(0, 3) });
+      game = by(game, { kind: "resign" }, 0);
+      game = must(game, { kind: "pass" });
+      return game;
+    };
+    expect(play()).toEqual(play());
+    expect(loadGame(saveGame(play()))).toEqual(play());
+  });
+});
+
+describe("places", () => {
+  it("come from the scores in a game of two, or from who stayed after a resign", () => {
+    expect(placesOf({ scores: [40, 30], log: [], over: null })).toEqual([1, 2]);
+    expect(placesOf({ scores: [30, 30], log: [], over: null })).toEqual([1, 1]);
+    const resigned = must({ ...setUp("kalemat"), scores: [90, 10] }, { kind: "resign" });
+    expect(placesOf(resigned)).toEqual([2, 1]);
+  });
+});
+
+describe("a saved game of two from before there were more", () => {
+  const text = readFileSync(new URL("./fixtures/two-player-save.json", import.meta.url), "utf8");
+  const words = Lexicon.parse(readFileSync(new URL("../data/yaygin.txt", import.meta.url), "utf8"));
+
+  it("plays on to the same end as before", () => {
+    let game = loadGame(text)!;
+    expect(game.out).toBeUndefined();
+    while (!game.over) {
+      const outcome = apply(game, chooseMove(game, words, "orta"), words);
+      if (!outcome.ok) throw new Error("refused");
+      game = outcome.game;
+    }
+    // What the engine of two players only made of it.
+    expect(game.over).toEqual({ reason: "out", winner: 0, leftovers: [4, -4] });
+    expect(game.scores).toEqual([340, 258]);
+    expect(game.log.length).toBe(32);
+    expect(game.turn).toBe(1);
+    expect(game.out).toBeUndefined();
+  });
+
+  it("still ends on a resign, even out of turn", () => {
+    const game = loadGame(text)!;
+    const outcome = apply(game, { kind: "resign" }, words, 1 - game.turn);
+    expect(outcome.ok && outcome.game.over).toEqual({ reason: "resign", winner: game.turn, leftovers: [0, 0] });
   });
 });

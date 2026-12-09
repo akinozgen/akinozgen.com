@@ -43,6 +43,44 @@ describe("a player's view", () => {
   });
 });
 
+describe("a view of four", () => {
+  const words = Lexicon.parse(readFileSync(new URL("../data/yaygin.txt", import.meta.url), "utf8"));
+
+  it("shows only your own rack, and counts the bag and all three others as unseen", () => {
+    let g = newGame("view4", makeRules("view4"), TILE_SET, 4);
+    for (let turn = 0; turn < 8; turn++) {
+      for (let seat = 0; seat < 4; seat++) {
+        const table = viewOf(g, seat, "room:4");
+        expect(table.rack).toEqual(g.racks[seat]);
+        expect(Object.keys(table)).not.toContain("racks");
+        expect(table.finalRacks).toBeUndefined();
+        const json = JSON.stringify(tableToJson(table));
+        expect(json).not.toContain('"seed"');
+        expect(json).not.toContain('"bag"');
+        const expected = new Array(30).fill(0);
+        const others = g.racks.filter((_, i) => i !== seat).flat();
+        for (const tile of [...g.bag, ...others]) expected[tile === JOKER ? 29 : tile]++;
+        expect(unseenTiles(table, TILE_SET)).toEqual(expected);
+      }
+      const outcome = apply(g, chooseMove(g, words, "zor"), words);
+      if (!outcome.ok) throw new Error("refused");
+      g = outcome.game;
+    }
+  });
+
+  it("says who has left, and only in a game of more than two", () => {
+    const g = newGame("view3", makeRules("view3"), TILE_SET, 3);
+    const outcome = apply(g, { kind: "resign" }, words, 2);
+    if (!outcome.ok) throw new Error("refused");
+    const table = viewOf(outcome.game, 0);
+    expect(table.out).toEqual([false, false, true]);
+    expect(viewOf(outcome.game, 2).rack).toEqual([]);
+    expect(tableFromJson(JSON.parse(JSON.stringify(tableToJson(table))))).toEqual(table);
+    const two = newGame("view", makeRules("view"), TILE_SET);
+    expect("out" in viewOf(two, 0)).toBe(false);
+  });
+});
+
 describe("names", () => {
   it("come from the device, the same every time, and differ between devices", async () => {
     const secret = newSecret();

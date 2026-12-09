@@ -5,9 +5,9 @@ import type { Rules } from "./score.ts";
 
 /**
  * A game as one player may see it: the board, the scores, the log and their
- * own rack — never the seed, the bag's order or the other rack. The screen
- * draws only this, whether the game is against the computer in the same
- * browser or held by the server for two people.
+ * own rack — never the seed, the bag's order or anyone else's rack. The
+ * screen draws only this, whether the game is against the computer in the
+ * same browser or held by the server for two to four people.
  */
 export interface Table {
   /** Which game this is, for telling games apart; never the seed in a game with others. */
@@ -20,6 +20,8 @@ export interface Table {
   log: Turn[];
   /** Passes and swaps in a row. */
   idle: number;
+  /** Who has left, by seat; only games of three or four have it. */
+  out?: boolean[];
   over: Ending | null;
   /** Whose view this is. */
   seat: number;
@@ -40,6 +42,7 @@ export function viewOf(game: Game, seat: number, id: string = game.seed): Table 
     first: game.first ?? 0,
     log: game.log,
     idle: game.idle,
+    ...(game.out ? { out: game.out } : {}),
     over: game.over,
     seat,
     rack: game.racks[seat],
@@ -50,7 +53,7 @@ export function viewOf(game: Game, seat: number, id: string = game.seed): Table 
 
 /**
  * Tiles this player hasn't seen: the full set less the board and their own
- * rack — the bag and the other rack together. One count per letter, then the
+ * rack — the bag and the other racks together. One count per letter, then the
  * jokers.
  */
 export function unseenTiles(table: Pick<Table, "board" | "rack">, tiles: TileSet): number[] {
