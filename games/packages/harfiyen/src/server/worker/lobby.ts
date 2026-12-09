@@ -1,25 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
 import { newCode } from "../codes.ts";
+import { inQueue, lookingIn, pairUp, type Seeker } from "../match.ts";
 import { type LobbyMessage, parseLobbyRequest, PROTOCOL } from "../protocol.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { playerOf } from "./room.ts";
-
-interface Seeker {
-  /** The account, once it has asked for a game. */
-  pub: string | null;
-  /** The account, as the router named it when the socket opened. */
-  who: { pub: string; name: string };
-  since: number;
-}
 
 /** Nobody waits in a queue longer than this many others; past it, try later. */
 const MAX_SEEKERS = 200;
 
 /**
- * The one lobby: browsers looking for an opponent right now. It writes
- * nothing to storage — the queue is the open sockets themselves, and their
- * attachments survive the object sleeping. Two devices looking at once are
- * paired, a room is made for them, and both are told where to go.
+ * The one lobby: browsers looking for others to play right now. It writes
+ * nothing to storage and sets no alarm — the queues are the open sockets
+ * themselves, and their attachments survive the object sleeping. Two queues
+ * (see match.ts): a game for two pairs two devices at once; a table pairs
+ * four, or three once one of them says go. A room is made for them, and each
+ * is told where to go.
  */
 export class HarfiyenLobby extends DurableObject<HarfiyenEnv> {
   constructor(ctx: DurableObjectState, env: HarfiyenEnv) {
@@ -42,6 +37,18 @@ export class HarfiyenLobby extends DurableObject<HarfiyenEnv> {
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
     const request = parseLobbyRequest(raw);
     const seeker = ws.deserializeAttachment() as Seeker;
+    // Already on its way to a room: whatever it says now changes nothing.
+    if (seeker.claimed) return;
+    if (request?.t === "go") {
+      // Only at a table, after asking; anything else is a browser misbehaving.
+      if (seeker.pub === null || seeker.n !== 4) {
+        send(ws, { t: "error", code: "bozuk" });
+        ws.close(1008, "lobby");
+        return;
+      }
+      if (!(await this.pair(ws, true))) this.counts();
+      return;
+    }
     if (!request || seeker.pub) {
       send(ws, { t: "error", code: request ? "limit" : "bozuk" });
       ws.close(1008, "lobby");
@@ -52,34 +59,46 @@ export class HarfiyenLobby extends DurableObject<HarfiyenEnv> {
       ws.close(1000, "surum");
       return;
     }
-    const pub = seeker.who.pub;
-    ws.serializeAttachment({ ...seeker, pub, since: Date.now() } satisfies Seeker);
+    ws.serializeAttachment({ ...seeker, pub: seeker.who.pub, since: Date.now(), n: request.n ?? 2 } satisfies Seeker);
+    if (!(await this.pair(ws, false))) this.counts();
+  }
 
-    // The longest-waiting other device, if any.
-    const partner = this.ctx
-      .getWebSockets()
-      .filter((other) => other !== ws)
-      .map((other) => ({ ws: other, seeker: other.deserializeAttachment() as Seeker }))
-      .filter(({ seeker: other }) => other.pub !== null && other.pub !== pub)
-      .sort((a, b) => a.seeker.since - b.seeker.since)[0];
-
-    if (!partner) {
-      this.counts();
-      return;
-    }
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const code = newCode(Math.random);
-      const room = this.env.HARFIYEN_ROOM.get(this.env.HARFIYEN_ROOM.idFromName(code));
-      if (await room.createMatched(code, [partner.seeker.pub!, pub], [partner.seeker.who.name, seeker.who.name])) {
-        for (const socket of [partner.ws, ws]) {
-          send(socket, { t: "matched", code });
-          socket.close(1000, "matched");
+  /** Puts `ws` in a room with whoever it can be paired with now; false if nobody yet. */
+  private async pair(ws: WebSocket, go: boolean): Promise<boolean> {
+    const result = await pairUp(
+      this.ctx.getWebSockets(),
+      ws,
+      go,
+      (socket) => socket.deserializeAttachment() as Seeker,
+      (socket, seeker) => {
+        try {
+          socket.serializeAttachment(seeker);
+        } catch {
+          // closed meanwhile: nothing left to keep
         }
-        this.counts();
-        return;
-      }
+      },
+      async (players, names) => {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const code = newCode(Math.random);
+          const room = this.env.HARFIYEN_ROOM.get(this.env.HARFIYEN_ROOM.idFromName(code));
+          if (await room.createMatched(code, players, names)) return code;
+        }
+        return null;
+      },
+    ).catch(() => "failed" as const);
+    if (result === null) return false;
+    if (result === "failed") {
+      // Everyone picked is back in the queue; this one hears it went wrong.
+      send(ws, { t: "error", code: "limit" });
+      this.counts();
+      return true;
     }
-    send(ws, { t: "error", code: "limit" });
+    for (const socket of result.picked) {
+      send(socket, { t: "matched", code: result.code });
+      socket.close(1000, "matched");
+    }
+    this.counts(result.picked);
+    return true;
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -88,19 +107,22 @@ export class HarfiyenLobby extends DurableObject<HarfiyenEnv> {
     } catch {
       // already closed
     }
-    this.counts(ws);
+    this.counts([ws]);
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
     await this.webSocketClose(ws);
   }
 
-  /** Tells everyone looking how many are looking. */
-  private counts(leaving?: WebSocket): void {
-    const seekers = this.ctx
-      .getWebSockets()
-      .filter((ws) => ws !== leaving && (ws.deserializeAttachment() as Seeker).pub !== null);
-    for (const ws of seekers) send(ws, { t: "waiting", seekers: seekers.length });
+  /** Tells everyone looking how many are looking in their queue. */
+  private counts(leaving: WebSocket[] = []): void {
+    const sockets = this.ctx.getWebSockets().filter((ws) => !leaving.includes(ws) && inQueue(ws.deserializeAttachment() as Seeker));
+    const looking = sockets.map((ws) => {
+      const s = ws.deserializeAttachment() as Seeker;
+      return { pub: s.pub!, since: s.since, n: s.n ?? 2 };
+    });
+    const counts = { 2: lookingIn(looking, 2), 4: lookingIn(looking, 4) };
+    sockets.forEach((ws, i) => send(ws, { t: "waiting", seekers: counts[looking[i]!.n] }));
   }
 }
 

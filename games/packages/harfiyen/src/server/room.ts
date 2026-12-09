@@ -1,4 +1,4 @@
-import { type Action, apply, type Game, newGame } from "../game.ts";
+import { type Action, activeSeats, apply, type Game, newGame, placesOf } from "../game.ts";
 import type { Lexicon } from "../lexicon.ts";
 import { cleanName, defaultName, displayName } from "../names.ts";
 import { makeRules, TILE_SET } from "../rules.ts";
@@ -6,7 +6,7 @@ import { loadGame, saveGame } from "../save.ts";
 import { tableToJson, viewOf } from "../view.ts";
 import { upper } from "../alphabet.ts";
 import type { Turn } from "../game.ts";
-import { fromWire, type Phase, type PushSub, type RoomInfo, type RoomMessage, type RoomRequest, type Summary } from "./protocol.ts";
+import { fromWire, type Phase, type PushSub, type RoomInfo, type RoomMessage, type RoomRequest, SKIP_AFTER, skipVotes, type Summary } from "./protocol.ts";
 import type { Notice } from "./webpush.ts";
 
 /**
@@ -16,6 +16,10 @@ import type { Notice } from "./webpush.ts";
  * here can be tested without Cloudflare.
  *
  * The whole room is one record, so each move is one row written.
+ *
+ * A room seats two to four. Rooms stored before there were more than two
+ * lack `max` and the vote fields; everything here reads them with defaults,
+ * so such a room plays on to its end as it always did.
  */
 export interface Room {
   v: 1;
@@ -25,7 +29,12 @@ export interface Room {
   updatedAt: number;
   /** The seat that sent the invitation, while it waits for an answer. */
   host: number | null;
-  /** Each seat's public id, or null while empty. */
+  /** Seats the invitation was made for, 2 to 4; older rooms lack it (two). */
+  max?: number;
+  /**
+   * Each seat's public id, or null while empty. While the room waits there
+   * are `max`; once a game begins, the empty ones are gone.
+   */
   seats: (string | null)[];
   /** The names the players chose, cleaned; null keeps the device's default. */
   names?: (string | null)[];
@@ -38,9 +47,13 @@ export interface Room {
   abandoned?: boolean;
   /** Where to send each seat's notices while it's away. */
   push?: (PushSub | null)[];
-  /** Nudges each seat has used this game, and when each last nudged. */
+  /** Nudges each seat has used this game, and when each seat was last nudged (by anyone). */
   nudged?: number[];
   nudgedAt?: number[];
+  /** Games of three or four: who has voted to skip the current turn (cleared by any move). */
+  skips?: boolean[];
+  /** Games of three or four: turns each seat has had skipped in a row. */
+  skipped?: number[];
 }
 
 /** Nudges a player gets per game. */
@@ -79,56 +92,106 @@ export interface Outcome {
   resend?: boolean;
   /** The sender nudged this seat. */
   nudge?: number;
+  /**
+   * A game began with only some of the seats, or in a new order: the old seat
+   * of each new one. Whatever else is kept by seat (the chat) follows it.
+   */
+  reseated?: number[];
+}
+
+/** Seats the room was made for: older rooms, without `max`, have two. */
+export const maxOf = (room: Room): number => room.max ?? room.seats.length;
+
+/** An array of `n` with a default for what a shorter (older) one lacks. */
+const filled = <T>(values: readonly T[] | undefined, n: number, value: T): T[] =>
+  Array.from({ length: n }, (_, i) => values?.[i] ?? value);
+
+/**
+ * The room with only the seats `order` names, in that order (old seat
+ * numbers): their ids, names and push subscriptions move with them.
+ */
+function reseat(room: Room, order: readonly number[]): Room {
+  const pick = <T>(values: readonly T[] | undefined, value: T): T[] => order.map((seat) => values?.[seat] ?? value);
+  return {
+    ...room,
+    seats: pick(room.seats, null),
+    names: pick(room.names, null),
+    ...(room.push ? { push: pick(room.push, null) } : {}),
+  };
 }
 
 function start(room: Room, deps: Deps, first: number): Room {
   const seed = deps.seed();
-  const game = newGame(seed, makeRules(seed, "klasik"), TILE_SET, 2, first);
+  const n = room.seats.length;
+  const game = newGame(seed, makeRules(seed, "klasik"), TILE_SET, n, first);
   const now = deps.now();
   return {
     ...room,
     phase: "playing",
     game: saveGame(game),
     gameNo: room.gameNo + 1,
-    rematch: [false, false],
-    nudged: [0, 0],
-    nudgedAt: [0, 0],
+    rematch: filled([], n, false),
+    nudged: filled([], n, 0),
+    nudgedAt: filled([], n, 0),
+    skips: undefined,
+    skipped: undefined,
     updatedAt: now,
     host: null,
     abandoned: undefined,
   };
 }
 
-/** A new invitation: the host takes a seat chosen at random, the other waits for whoever opens the link. */
-export function createInvite(code: string, host: string, deps: Deps, name?: string): Room {
-  const seat = deps.random() < 0.5 ? 0 : 1;
-  const seats: (string | null)[] = [null, null];
-  const names: (string | null)[] = [null, null];
+/**
+ * A game begins with the seats `order` names (old seat numbers). Two of two
+ * keep their seats and draw who goes first; any other table is mixed, and
+ * whoever comes first in it goes first.
+ */
+function begin(room: Room, deps: Deps, order: number[]): { room: Room; order: number[] } {
+  if (order.length === 2 && maxOf(room) === 2 && room.seats.length === 2) {
+    return { room: start(room, deps, deps.random() < 0.5 ? 0 : 1), order };
+  }
+  const mixed = [...order];
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(deps.random() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j]!, mixed[i]!];
+  }
+  return { room: start(reseat(room, mixed), deps, 0), order: mixed };
+}
+
+const seated = (room: Room): number[] => room.seats.flatMap((pub, seat) => (pub ? [seat] : []));
+
+/**
+ * A new invitation for `max` players (2 to 4): the host takes a seat chosen
+ * at random, the others wait for whoever opens the link.
+ */
+export function createInvite(code: string, host: string, deps: Deps, name?: string, max = 2): Room {
+  const seat = Math.min(max - 1, Math.floor(deps.random() * max));
+  const seats: (string | null)[] = filled([], max, null);
+  const names: (string | null)[] = filled([], max, null);
   seats[seat] = host;
   names[seat] = cleanName(name);
   const now = deps.now();
-  return { v: 1, code, phase: "waiting", createdAt: now, updatedAt: now, host: seat, seats, names, gameNo: 0, rematch: [false, false], game: null };
+  return { v: 1, code, phase: "waiting", createdAt: now, updatedAt: now, host: seat, max, seats, names, gameNo: 0, rematch: filled([], max, false), game: null };
 }
 
-/** Two players paired by the lobby: both seated, the game under way, either may start. */
-export function createMatched(code: string, players: [string, string], deps: Deps, chosen: [string?, string?] = []): Room {
-  const flip = deps.random() < 0.5;
-  const names = chosen.map((name) => cleanName(name));
+/** Players paired by the lobby (two to four): all seated, the game under way. */
+export function createMatched(code: string, players: readonly string[], deps: Deps, chosen: readonly (string | undefined)[] = []): Room {
+  const names = players.map((_, i) => cleanName(chosen[i]));
   const now = deps.now();
-  const room: Room = {
-    v: 1,
-    code,
-    phase: "waiting",
-    createdAt: now,
-    updatedAt: now,
-    host: null,
-    seats: flip ? [players[1], players[0]] : [...players],
-    names: flip ? [names[1] ?? null, names[0] ?? null] : [names[0] ?? null, names[1] ?? null],
-    gameNo: 0,
-    rematch: [false, false],
-    game: null,
-  };
-  return start(room, deps, deps.random() < 0.5 ? 0 : 1);
+  const base = { v: 1 as const, code, phase: "waiting" as const, createdAt: now, updatedAt: now, host: null, max: players.length, gameNo: 0, game: null };
+  if (players.length === 2) {
+    // Two: who sits where and who goes first, drawn as they always were.
+    const flip = deps.random() < 0.5;
+    const room: Room = {
+      ...base,
+      seats: flip ? [players[1]!, players[0]!] : [...players],
+      names: flip ? [names[1] ?? null, names[0] ?? null] : [names[0] ?? null, names[1] ?? null],
+      rematch: [false, false],
+    };
+    return start(room, deps, deps.random() < 0.5 ? 0 : 1);
+  }
+  const room: Room = { ...base, seats: [...players], names, rematch: filled([], players.length, false) };
+  return begin(room, deps, seated(room)).room;
 }
 
 export const seatOf = (room: Room, pub: string | null): number | null => {
@@ -150,7 +213,7 @@ export function rename(room: Room, pub: string, name: string | undefined): Room 
   const seat = seatOf(room, pub);
   if (seat === null || name === undefined) return null;
   const clean = cleanName(name);
-  const names = [...(room.names ?? [null, null])];
+  const names = filled(room.names, room.seats.length, null);
   if ((names[seat] ?? null) === clean) return null;
   names[seat] = clean;
   return { ...room, names };
@@ -158,6 +221,8 @@ export function rename(room: Room, pub: string, name: string | undefined): Room 
 
 /** The room as `pub` sees it; `online` says which seats have a socket open. */
 export function roomInfo(room: Room, pub: string | null, online: readonly boolean[]): RoomInfo {
+  const game = room.phase === "waiting" ? null : gameOf(room);
+  const voting = game?.out && room.phase === "playing";
   return {
     code: room.code,
     phase: room.phase,
@@ -169,6 +234,9 @@ export function roomInfo(room: Room, pub: string | null, online: readonly boolea
     nudges: room.seats.map((_, i) => NUDGES - (room.nudged?.[i] ?? 0)),
     ...(room.abandoned ? { abandoned: true } : {}),
     updatedAt: room.updatedAt,
+    max: maxOf(room),
+    ...(game?.out ? { out: [...game.out] } : {}),
+    ...(voting ? { skips: filled(room.skips, room.seats.length, false), skipped: filled(room.skipped, room.seats.length, 0) } : {}),
   };
 }
 
@@ -193,11 +261,14 @@ export function summaryOf(room: Room | null, code: string, pub: string): Summary
     you: seatOf(room, pub),
     turn: game && !game.over && room.phase === "playing" ? game.turn : null,
     names: room.seats.map((_, i) => nameAt(room, i)),
-    scores: game ? [...game.scores] : [0, 0],
+    scores: game ? [...game.scores] : room.seats.map(() => 0),
     winner: game?.over?.winner ?? null,
     rematch: [...room.rematch],
     ...(room.abandoned ? { abandoned: true } : {}),
     updatedAt: room.updatedAt,
+    max: maxOf(room),
+    ...(game?.out ? { out: [...game.out] } : {}),
+    ...(game?.over ? { places: placesOf(game) } : {}),
   };
 }
 
@@ -228,29 +299,60 @@ export function handle(
       if (free === -1) return unchanged(room, { t: "error", code: "dolu" });
       const seats = [...room.seats];
       seats[free] = pub;
-      const names = [...(room.names ?? [null, null])];
+      const names = filled(room.names, seats.length, null);
       names[free] = cleanName(name);
-      return { room: start({ ...room, seats, names }, deps, deps.random() < 0.5 ? 0 : 1), changed: true, broadcast: true };
+      const joined: Room = { ...room, seats, names };
+      // Every seat taken: the game begins.
+      if (!seats.includes(null)) return began(joined, deps, seated(joined));
+      return { room: { ...joined, updatedAt: now }, changed: true, broadcast: true };
     }
     case "cancel": {
       if (room.phase !== "waiting" || seat === null || seat !== room.host) return unchanged(room);
       return { room: null, changed: true, broadcast: true };
     }
+    case "leave": {
+      if (room.phase !== "waiting" || seat === null || seat === room.host) return unchanged(room);
+      const seats = [...room.seats];
+      const names = filled(room.names, seats.length, null);
+      seats[seat] = null;
+      names[seat] = null;
+      const push = room.push ? filled(room.push, seats.length, null) : undefined;
+      if (push) push[seat] = null;
+      return { room: { ...room, seats, names, ...(push ? { push } : {}), updatedAt: now }, changed: true, broadcast: true };
+    }
+    case "start": {
+      if (seat === null) return unchanged(room);
+      if (room.phase === "waiting") {
+        const players = seated(room);
+        if (seat !== room.host || players.length < 2) return unchanged(room);
+        return began(room, deps, players);
+      }
+      // A rematch of three or four, with those who asked for it.
+      const game = gameOf(room);
+      if (room.phase !== "over" || !game || room.seats.length < 3 || !room.rematch[seat]) return unchanged(room);
+      const askers = room.seats.flatMap((_, i) => (room.rematch[i] ? [i] : []));
+      if (askers.length < 2) return unchanged(room);
+      return began(room, deps, askers);
+    }
+    case "skip":
+      return skip(room, seat, deps);
     case "nudge": {
       const game = gameOf(room);
-      if (seat === null || room.phase !== "playing" || !game || game.turn === seat) return unchanged(room);
+      if (seat === null || room.phase !== "playing" || !game || game.turn === seat || game.out?.[seat]) return unchanged(room);
+      // Each player has a few nudges a game; whoever has the turn hears at most one every NUDGE_GAP, from anyone.
+      const target = game.turn;
       const used = room.nudged?.[seat] ?? 0;
-      const wait = Math.max(0, (room.nudgedAt?.[seat] ?? 0) + NUDGE_GAP - now);
+      const wait = Math.max(0, (room.nudgedAt?.[target] ?? 0) + NUDGE_GAP - now);
       if (used >= NUDGES || wait > 0) return unchanged(room, { t: "nudgeRefused", left: NUDGES - used, wait });
-      const nudged = [...(room.nudged ?? [0, 0])];
-      const nudgedAt = [...(room.nudgedAt ?? [0, 0])];
+      const nudged = filled(room.nudged, room.seats.length, 0);
+      const nudgedAt = filled(room.nudgedAt, room.seats.length, 0);
       nudged[seat] = used + 1;
-      nudgedAt[seat] = now;
-      return { room: { ...room, nudged, nudgedAt }, changed: true, broadcast: true, nudge: 1 - seat };
+      nudgedAt[target] = now;
+      return { room: { ...room, nudged, nudgedAt }, changed: true, broadcast: true, nudge: target };
     }
     case "push": {
       if (seat === null) return unchanged(room);
-      const push = [...(room.push ?? [null, null])];
+      const push = filled(room.push, room.seats.length, null);
       if (JSON.stringify(push[seat]) === JSON.stringify(request.sub)) return unchanged(room);
       push[seat] = request.sub;
       return { room: { ...room, push }, changed: true, broadcast: false };
@@ -261,8 +363,9 @@ export function handle(
       const rematch = [...room.rematch];
       rematch[seat] = true;
       if (rematch.every(Boolean)) {
-        // Whoever didn't start the last game starts this one.
-        return { room: start({ ...room, rematch }, deps, 1 - (game.first ?? 0)), changed: true, broadcast: true };
+        // Two: whoever didn't start the last game starts this one. More: everyone again, the order mixed anew.
+        if (room.seats.length === 2) return { room: start({ ...room, rematch }, deps, 1 - (game.first ?? 0)), changed: true, broadcast: true };
+        return began({ ...room, rematch }, deps, seated(room));
       }
       return { room: { ...room, rematch, updatedAt: now }, changed: true, broadcast: true };
     }
@@ -292,15 +395,68 @@ export function handle(
       if (!outcome.ok) {
         return unchanged(room, { t: "refused", n: game.log.length, refusal: outcome.refusal });
       }
-      const next: Room = {
-        ...room,
-        game: saveGame(outcome.game),
-        phase: outcome.game.over ? "over" : "playing",
-        updatedAt: now,
-      };
-      return { room: next, changed: true, broadcast: true };
+      return { room: moved(room, outcome.game, now, seat), changed: true, broadcast: true };
     }
   }
+}
+
+/** A game began: the room, and the seats it moved, if any. */
+function began(room: Room, deps: Deps, order: number[]): Outcome {
+  const result = begin(room, deps, order);
+  const same = result.order.length === room.seats.length && result.order.every((old, seat) => old === seat);
+  return { room: result.room, changed: true, broadcast: true, ...(same ? {} : { reseated: result.order }) };
+}
+
+/**
+ * The room after a move by `by`: the votes to skip are over, and a player who
+ * moved of their own accord has no skipped turns held against them.
+ */
+function moved(room: Room, game: Game, now: number, by: number, forced = false): Room {
+  let skipped = room.skipped;
+  if (!forced && skipped?.[by]) {
+    skipped = [...skipped];
+    skipped[by] = 0;
+  }
+  return {
+    ...room,
+    game: saveGame(game),
+    phase: game.over ? "over" : "playing",
+    updatedAt: now,
+    ...(room.skips ? { skips: undefined } : {}),
+    ...(skipped !== room.skipped ? { skipped } : {}),
+  };
+}
+
+export { skipVotes };
+
+/**
+ * A vote to skip the turn of a player who hasn't moved for SKIP_AFTER, in a
+ * game of three or four with at least three still in. Enough votes and the
+ * server passes for them; a player skipped a second time in a row is made to
+ * resign, and drops out. Checked when a vote comes: no timers.
+ */
+function skip(room: Room, seat: number | null, deps: Deps): Outcome {
+  const game = gameOf(room);
+  if (seat === null || room.phase !== "playing" || !game?.out || game.out[seat] || game.turn === seat) return unchanged(room);
+  const active = activeSeats(game);
+  if (active.length < 3) return unchanged(room, { t: "skipRefused", wait: 0 });
+  const now = deps.now();
+  const wait = room.updatedAt + SKIP_AFTER - now;
+  if (wait > 0) return unchanged(room, { t: "skipRefused", wait });
+  if (room.skips?.[seat]) return unchanged(room);
+  const skips = filled(room.skips, room.seats.length, false);
+  skips[seat] = true;
+  const votes = active.filter((other) => other !== game.turn && skips[other]).length;
+  if (votes < skipVotes(active.length)) return { room: { ...room, skips }, changed: true, broadcast: true };
+
+  const target = game.turn;
+  const strikes = room.skipped?.[target] ?? 0;
+  const action: Action = strikes >= 1 ? { kind: "resign", forced: true } : { kind: "pass", forced: true };
+  const outcome = apply(game, action, deps.lexicon(), target);
+  if (!outcome.ok) return unchanged(room);
+  const skipped = filled(room.skipped, room.seats.length, 0);
+  skipped[target] = strikes + 1;
+  return { room: moved({ ...room, skipped }, outcome.game, now, target, true), changed: true, broadcast: true };
 }
 
 /**
@@ -335,22 +491,45 @@ const said = (turn: Turn): string => {
   }
 };
 
+/** How a finished game came out for `seat`, in a few words. */
+function endFor(game: Game, seat: number, name: (seat: number) => string): string {
+  const places = placesOf(game);
+  const firsts = places.flatMap((place, i) => (place === 1 ? [i] : []));
+  const score = `${game.scores[seat]} puan`;
+  if (game.over?.winner === seat) return `Kazandın, ${score}.`;
+  if (places[seat] === 1) return `Birinciliği paylaştın, ${score}.`;
+  if (firsts.length === 1) return `${name(firsts[0]!)} kazandı. ${places[seat]}. oldun, ${score}.`;
+  return `${places[seat]}. oldun, ${score}.`;
+}
+
 /**
  * What each seat should hear about a change, if it isn't there to see it:
  * its turn has come, its invitation was taken, the game ended, a rematch
- * was asked for or started. The room decides who is away; this only says
- * what to tell them.
+ * was asked for or started, its turn was skipped. The room decides who is
+ * away; this only says what to tell them.
  */
 export function noticesFor(before: Room, after: Room): { seat: number; notice: Notice }[] {
   const url = `#/oda/${after.code}`;
   const tag = after.code;
   const name = (seat: number): string => nameAt(after, seat) ?? "Rakibin";
   const out: { seat: number; notice: Notice }[] = [];
+  const everyone = after.seats.map((_, seat) => seat);
+
+  // Someone took a seat of a bigger invitation that still waits: the host hears.
+  if (after.phase === "waiting" && before.phase === "waiting" && after.host !== null) {
+    const joined = after.seats.findIndex((pub, seat) => pub && !before.seats.includes(pub) && seat !== after.host);
+    if (joined !== -1) {
+      const taken = after.seats.filter(Boolean).length;
+      out.push({ seat: after.host, notice: { title: "Davetine katılan var", body: `${name(joined)} katıldı (${taken}/${maxOf(after)}).`, url, tag } });
+    }
+    return out;
+  }
+
   const game = gameOf(after);
   if (!game) return out;
 
   const started = after.gameNo > before.gameNo;
-  if (started && before.phase === "waiting" && before.host !== null) {
+  if (started && before.phase === "waiting" && before.host !== null && maxOf(before) === 2) {
     const host = before.host;
     out.push({
       seat: host,
@@ -359,9 +538,10 @@ export function noticesFor(before: Room, after: Room): { seat: number; notice: N
     return out;
   }
   if (started) {
-    // A rematch: both asked; the first to ask may have gone.
-    for (const seat of [0, 1]) {
-      out.push({ seat, notice: { title: "Rövanş başladı", body: game.turn === seat ? "İlk hamle senin." : `İlk hamle ${name(1 - seat)}'de.`, url, tag } });
+    // A rematch, or a table that has filled up: whoever asked first may have gone.
+    const title = before.phase === "waiting" ? "Oyun başladı" : "Rövanş başladı";
+    for (const seat of everyone) {
+      out.push({ seat, notice: { title, body: game.turn === seat ? "İlk hamle senin." : `İlk hamle ${name(game.turn)}'de.`, url, tag } });
     }
     return out;
   }
@@ -369,6 +549,27 @@ export function noticesFor(before: Room, after: Room): { seat: number; notice: N
   const was = before.game ? loadGame(before.game) : null;
   if (was && game.log.length > was.log.length) {
     const turn = game.log[game.log.length - 1];
+    const forced = (turn.kind === "pass" || turn.kind === "resign") && turn.forced === true;
+    if (game.out) {
+      // Three or four.
+      if (game.over) {
+        for (const seat of everyone) {
+          if (seat === turn.player && !forced) continue;
+          const body = turn.kind === "resign" && seat !== turn.player ? `${name(turn.player)} pes etti. ${endFor(game, seat, name)}` : endFor(game, seat, name);
+          out.push({ seat, notice: { title: "Oyun bitti", body, url, tag } });
+        }
+        return out;
+      }
+      if (forced) {
+        const body = turn.kind === "resign" ? "Sıran ikinci kez atlandı; oyundan çıktın." : "Uzun süre hamle yapmadığın için sıran atlandı.";
+        out.push({ seat: turn.player, notice: { title: turn.kind === "resign" ? "Oyundan çıkarıldın" : "Sıran atlandı", body, url, tag } });
+      }
+      if (game.turn !== was.turn) {
+        const what = forced ? (turn.kind === "resign" ? "oyundan çıkarıldı" : "sırası atlandı") : said(turn);
+        out.push({ seat: game.turn, notice: { title: "Sıra sende", body: `${name(turn.player)} ${what}.`, url, tag } });
+      }
+      return out;
+    }
     const other = 1 - turn.player;
     if (game.over) {
       const winner = game.over.winner;
@@ -388,9 +589,11 @@ export function noticesFor(before: Room, after: Room): { seat: number; notice: N
     return out;
   }
 
-  for (const seat of [0, 1]) {
+  for (const seat of everyone) {
     if (after.rematch[seat] && !before.rematch[seat]) {
-      out.push({ seat: 1 - seat, notice: { title: "Rövanş", body: `${name(seat)} rövanş istiyor.`, url, tag } });
+      for (const to of everyone) {
+        if (to !== seat && !after.rematch[to]) out.push({ seat: to, notice: { title: "Rövanş", body: `${name(seat)} rövanş istiyor.`, url, tag } });
+      }
     }
   }
   return out;

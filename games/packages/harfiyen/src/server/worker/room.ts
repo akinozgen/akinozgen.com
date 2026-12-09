@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { cleanName } from "../../names.ts";
 import { freshSeed } from "../../rng.ts";
-import { canChat, type Chat, chatFor, emptyChat, mute, pushDue, pushed, say } from "../chat.ts";
+import { canChat, type Chat, chatFor, chatResent, emptyChat, mute, pushDue, pushed, reseatChat, say } from "../chat.ts";
 import { parseRoomRequest, PROTOCOL, type RoomMessage, type RoomRequest, type Summary } from "../protocol.ts";
 import {
   createInvite,
@@ -10,6 +10,7 @@ import {
   handle,
   IDLE_TTL,
   INVITE_TTL,
+  maxOf,
   nameAt,
   OVER_TTL,
   noticesFor,
@@ -22,7 +23,8 @@ import {
 } from "../room.ts";
 import { type Notice, type PushSub, pushRequest, vapidKeys } from "../webpush.ts";
 import type { HarfiyenEnv } from "./env.ts";
-import { recordResult, rememberRoom } from "./records.ts";
+import { leftWith } from "../results.ts";
+import { forgetRoom, recordResult, rememberRoom } from "./records.ts";
 import { lexicon } from "./words.ts";
 
 /** Who the push services hear from (RFC 8292's subject). */
@@ -71,8 +73,8 @@ const KEY = "room";
 const CHAT_KEY = "chat";
 /** A browser sends a few messages a minute; this many in ten seconds is something else. */
 const RATE = { window: 10_000, max: 40 };
-/** Sockets one room keeps: two players, each with a spare tab or a reconnect in flight. */
-const MAX_SOCKETS = 6;
+/** Sockets one room keeps per seat: each player with a spare tab or a reconnect in flight, and a visitor. */
+const SOCKETS_PER_SEAT = 3;
 
 /**
  * One room, one Durable Object. Sockets are accepted for hibernation — the
@@ -109,8 +111,8 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     }
   }
 
-  private async loadChat(): Promise<Chat> {
-    this.chat ??= (await this.ctx.storage.get<Chat>(CHAT_KEY)) ?? emptyChat();
+  private async loadChat(room: Room): Promise<Chat> {
+    this.chat ??= (await this.ctx.storage.get<Chat>(CHAT_KEY)) ?? emptyChat(room.seats.length);
     return this.chat;
   }
 
@@ -119,18 +121,18 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     await this.ctx.storage.put(CHAT_KEY, chat);
   }
 
-  /** A new invitation under `code`; false if the code is taken. */
-  async createInvite(code: string, host: string, name?: string): Promise<boolean> {
+  /** A new invitation for `max` players under `code`; false if the code is taken. */
+  async createInvite(code: string, host: string, name?: string, max = 2): Promise<boolean> {
     if (await this.load()) return false;
-    const room = createInvite(code, host, this.deps(), name);
+    const room = createInvite(code, host, this.deps(), name, max);
     await this.store(room);
     await this.ctx.storage.setAlarm(room.createdAt + INVITE_TTL);
     this.record(rememberRoom(this.env.DB, room, Date.now()));
     return true;
   }
 
-  /** A game for two players the lobby paired; false if the code is taken. */
-  async createMatched(code: string, players: [string, string], names: [string?, string?] = []): Promise<boolean> {
+  /** A game for the players (two to four) the lobby paired; false if the code is taken. */
+  async createMatched(code: string, players: string[], names: (string | undefined)[] = []): Promise<boolean> {
     if (await this.load()) return false;
     const room = createMatched(code, players, this.deps(), names);
     await this.store(room);
@@ -150,7 +152,7 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     const seat = room.seats.indexOf(from);
     if (seat === -1 || room.seats.includes(to)) return false;
     const seats = [...room.seats];
-    const names = [...(room.names ?? [null, null])];
+    const names = room.seats.map((_, i) => room.names?.[i] ?? null);
     seats[seat] = to;
     names[seat] = cleanName(name);
     const next: Room = { ...room, seats, names };
@@ -173,7 +175,8 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     if (request.headers.get("Upgrade") !== "websocket") return new Response("upgrade required", { status: 426 });
     const who = playerOf(request);
     if (!who) return new Response("no player", { status: 401 });
-    if (this.ctx.getWebSockets().length >= MAX_SOCKETS) return new Response("too many connections", { status: 429 });
+    const room = await this.load();
+    if (this.ctx.getWebSockets().length >= SOCKETS_PER_SEAT * (room ? maxOf(room) : 2)) return new Response("too many connections", { status: 429 });
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ pub: null, who, count: 0, window: Date.now() } satisfies Attachment);
@@ -222,7 +225,7 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
       this.broadcast(renamed ?? room);
       // A player gets the chat so far.
       const seat = seatOf(room, attachment.pub);
-      if (canChat(room, seat)) send(ws, chatFor(await this.loadChat(), seat));
+      if (canChat(room, seat)) send(ws, chatFor(await this.loadChat(room), seat));
       return;
     }
     if (!attachment.pub) {
@@ -237,14 +240,27 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     const outcome = handle(room, attachment.pub, request, this.deps(), attachment.name);
     if (outcome.changed) {
       await this.store(outcome.room);
+      // A game begun with only some of the seats, or in a new order: the chat follows its seats.
+      if (outcome.room && outcome.reseated) {
+        const chat = await this.loadChat(room);
+        if (chat.next > 1) await this.storeChat(reseatChat(chat, outcome.reseated));
+        else this.chat = emptyChat(outcome.room.seats.length);
+      }
       if (outcome.room) this.notify(room, outcome.room);
-      if (outcome.room && outcome.room.seats.some((pub, i) => pub !== room.seats[i])) {
+      if (outcome.room && (outcome.room.seats.length !== room.seats.length || outcome.room.seats.some((pub, i) => pub !== room.seats[i]))) {
         this.record(rememberRoom(this.env.DB, outcome.room, Date.now()));
+        // Whoever gave up their seat, or stayed out of a rematch, leaves the room's list.
+        const gone = room.seats.filter((pub): pub is string => pub !== null && !outcome.room!.seats.includes(pub));
+        if (gone.length) this.record(forgetRoom(this.env.DB, room.code, gone));
       }
       if (outcome.room?.phase === "over" && room.phase !== "over") {
         this.record(recordResult(this.env.DB, outcome.room, Date.now()));
         // A finished room is cleared a week after the game ended, not when the idle clock would have run out.
         await this.ctx.storage.setAlarm(outcome.room.updatedAt + OVER_TTL);
+      } else if (outcome.room) {
+        // Someone left a game of three or four that goes on: their result is final now.
+        const left = leftWith(room, outcome.room);
+        if (left.length) this.record(recordResult(this.env.DB, outcome.room, Date.now(), left));
       }
       if (!outcome.room) {
         for (const socket of this.ctx.getWebSockets()) {
@@ -258,10 +274,10 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     const current = outcome.room ?? room;
     if (outcome.broadcast) this.broadcast(current);
     else if (outcome.resend) send(ws, stateFor(current, attachment.pub, this.online(current)));
-    if (outcome.nudge !== undefined) this.nudge(current, outcome.nudge);
-    // The game has begun: both players may talk now.
-    if (outcome.room && room.phase === "waiting" && outcome.room.phase !== "waiting") {
-      const chat = await this.loadChat();
+    if (outcome.nudge !== undefined) this.nudge(current, outcome.nudge, seatOf(current, attachment.pub)!);
+    // The game has begun and the players may talk now, or the seats moved under the lines: everyone gets the chat anew.
+    if (outcome.room && chatResent(room, outcome.room)) {
+      const chat = await this.loadChat(outcome.room);
       for (const socket of this.ctx.getWebSockets()) {
         const seat = seatOf(outcome.room, (socket.deserializeAttachment() as Attachment).pub);
         if (canChat(outcome.room, seat)) send(socket, chatFor(chat, seat));
@@ -270,14 +286,14 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
   }
 
   /**
-   * A chat line or a mute. A line goes to both players' screens — not to one
-   * who muted its sender — and, if the other has none open, by push, now and
+   * A chat line or a mute. A line goes to every player's screen — not to one
+   * who muted the others — and, to each who has none open, by push, now and
    * then. A mute sends the seat its chat as it now sees it.
    */
   private async talk(ws: WebSocket, room: Room, pub: string, request: Extract<RoomRequest, { t: "say" | "mute" }>): Promise<void> {
     const seat = seatOf(room, pub);
     if (!canChat(room, seat)) return;
-    const chat = await this.loadChat();
+    const chat = await this.loadChat(room);
     const sockets = this.ctx.getWebSockets().map((socket) => ({ socket, seat: seatOf(room, (socket.deserializeAttachment() as Attachment).pub) }));
     if (request.t === "mute") {
       const next = mute(chat, seat, request.on);
@@ -291,18 +307,20 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
       send(ws, { t: "sayRefused", wait: result.refused });
       return;
     }
-    const other = 1 - seat;
     let next = result.chat;
-    const sub = room.push?.[other];
-    const away = !sockets.some((to) => to.seat === other);
-    if (away && sub && this.env.HARFIYEN_VAPID && pushDue(next, other, now)) {
-      next = pushed(next, other, now);
-      const notice = { title: nameAt(room, seat) ?? "Rakibin", body: result.line.text, url: `#/oda/${room.code}`, tag: `${room.code}:sohbet` };
-      this.ctx.waitUntil(this.push(other, sub, notice));
+    for (let other = 0; other < room.seats.length; other++) {
+      if (other === seat) continue;
+      const sub = room.push?.[other];
+      const away = !sockets.some((to) => to.seat === other);
+      if (away && sub && this.env.HARFIYEN_VAPID && pushDue(next, other, now)) {
+        next = pushed(next, other, now);
+        const notice = { title: nameAt(room, seat) ?? "Rakibin", body: result.line.text, url: `#/oda/${room.code}`, tag: `${room.code}:sohbet` };
+        this.ctx.waitUntil(this.push(other, sub, notice));
+      }
     }
     await this.storeChat(next);
     for (const to of sockets) {
-      if (to.seat === seat || (to.seat === other && !next.muted[other])) send(to.socket, { t: "said", line: result.line });
+      if (to.seat === seat || (to.seat !== null && !next.muted[to.seat])) send(to.socket, { t: "said", line: result.line });
     }
   }
 
@@ -345,14 +363,14 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     if (result.changed) this.broadcast(result.room);
   }
 
-  /** A nudge: a shake on every screen the seat has open, or — if it has none — a push. */
-  private nudge(room: Room, seat: number): void {
+  /** A nudge from `from`: a shake on every screen the seat has open, or — if it has none — a push. */
+  private nudge(room: Room, seat: number, from: number): void {
     const target = room.seats[seat];
     const sockets = this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment).pub === target);
-    for (const ws of sockets) send(ws, { t: "nudge", from: 1 - seat });
+    for (const ws of sockets) send(ws, { t: "nudge", from });
     const sub = room.push?.[seat];
     if (sockets.length === 0 && sub && this.env.HARFIYEN_VAPID) {
-      const notice = { title: "Dürtüldün", body: `${nameAt(room, 1 - seat) ?? "Rakibin"} seni dürttü. Sıra sende.`, url: `#/oda/${room.code}`, tag: room.code };
+      const notice = { title: "Dürtüldün", body: `${nameAt(room, from) ?? "Rakibin"} seni dürttü. Sıra sende.`, url: `#/oda/${room.code}`, tag: room.code };
       this.ctx.waitUntil(this.push(seat, sub, notice));
     }
   }

@@ -8,7 +8,7 @@ export type { PushSub } from "./webpush.ts";
  * travels with every call and the first message; a browser running older
  * code is told to reload rather than misunderstood.
  *
- *   GET  /api/harfiyen/oda?v                             → {code}          a new invitation
+ *   GET  /api/harfiyen/oda?v&n=2|3|4                     → {code}          a new invitation for n players (2 without n)
  *   GET  /api/harfiyen/ozet?v&k=CODE,CODE (≤20)          → {rooms: Summary[]}  the account's rooms and these
  *   GET  /api/harfiyen/gecmis?v                          → {history: History}  the account's finished games
  *   GET  /api/harfiyen/bagla?v&k=CODE,…   + X-Harfiyen-Secret
@@ -24,7 +24,7 @@ export type { PushSub } from "./webpush.ts";
  * calls answer `oturum` (401), sockets an `oturum` error. Every message
  * from a browser is checked here before anything acts on it.
  */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** Largest message the server will read. */
 export const MAX_MESSAGE = 4096;
@@ -34,6 +34,22 @@ export const CHAT_MAX = 160;
 
 /** How many rooms one summary request may ask about. */
 export const MAX_SUMMARY = 20;
+
+/** The fewest and most players a room seats. */
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 4;
+
+/**
+ * In a game of three or four, how long a turn may sit with one player before
+ * the others may vote to skip it. Counted from the room's last change.
+ */
+export const SKIP_AFTER = 24 * 60 * 60_000;
+
+/** Votes needed to skip a turn: most of the others still in (2 of 2, 2 of 3). `active` counts the one whose turn it is. */
+export const skipVotes = (active: number): number => Math.floor((active - 1) / 2) + 1;
+
+/** The lobby's two queues: a game for two, or a table of three or four. */
+export type Queue = 2 | 4;
 
 export type Phase = "waiting" | "playing" | "over";
 
@@ -61,6 +77,17 @@ export interface RoomInfo {
   /** Nobody moved for a month and the game was closed without a result. */
   abandoned?: boolean;
   updatedAt: number;
+  /**
+   * Seats the invitation was made for, 2 to 4. Always sent, and it stays as it
+   * was asked for once a game begins: then `seats.length` is how many play.
+   */
+  max?: number;
+  /** Who has left the game, by seat; only games of three or four. */
+  out?: boolean[];
+  /** Which seats have voted to skip the current turn; only games of three or four, while one is on. */
+  skips?: boolean[];
+  /** Turns each seat has had skipped in a row; a second one drops it. Only games of three or four. */
+  skipped?: number[];
 }
 
 /** One line of the room's chat. `id` counts up from 1 within the room. */
@@ -78,7 +105,7 @@ export type ErrorCode =
   | "oturum"
   /** No such room, or it has been cleared away. */
   | "yok"
-  /** Both seats are taken. */
+  /** Every seat is taken. */
   | "dolu"
   /** The browser's code is older than the server's: reload. */
   | "surum"
@@ -100,8 +127,18 @@ export type RoomRequest =
   /** `name` is the name the player chose, cleaned by the server; without one the device's default stands. */
   /** The first message on a socket. The player is the session's account. */
   | { t: "hello"; v: number }
-  /** Take the free seat of an invitation. */
+  /** Take a free seat of an invitation; the game begins once every seat is taken. */
   | { t: "join" }
+  /**
+   * While the room waits, the host begins with whoever has joined (two at
+   * least); empty seats go. Once a game of three or four is over, a player who
+   * asked for a rematch begins it with everyone else who asked (two at least).
+   */
+  | { t: "start" }
+  /** Give up a seat in a room that is still waiting (not the host's: the host cancels). */
+  | { t: "leave" }
+  /** In a game of three or four, a vote to skip the turn of a player who hasn't moved for SKIP_AFTER. */
+  | { t: "skip" }
   /** `n` is the number of turns the browser has seen: an action meant for an older table is ignored. */
   | { t: "play"; n: number; p: WirePlacement[] }
   | { t: "swap"; n: number; tiles: number[] }
@@ -112,11 +149,11 @@ export type RoomRequest =
   | { t: "cancel" }
   /** Where to send this seat's notices while it's away; null to stop. Sent after each hello. */
   | { t: "push"; sub: PushSub | null }
-  /** Nudge the other player, whose turn it is: a few a game, not too often. */
+  /** Nudge the player whose turn it is: a few a game, and each player at most once every 30 s by anyone. */
   | { t: "nudge" }
   /** A chat line, as typed (or a ready phrase); the server cleans it. Seated players, once both seats are taken. */
   | { t: "say"; text: string }
-  /** Stop (or start again) receiving the other player's chat, here and by push. */
+  /** Stop (or start again) receiving the other players' chat, here and by push. */
   | { t: "mute"; on: boolean };
 
 export type RoomMessage =
@@ -124,7 +161,7 @@ export type RoomMessage =
   | { t: "room"; room: RoomInfo; table: unknown | null }
   /** An action the rules turned down; the table is unchanged. */
   | { t: "refused"; n: number; refusal: Refusal }
-  /** The other player nudged this one: shake, ring, look. */
+  /** Seat `from` nudged this one: shake, ring, look. */
   | { t: "nudge"; from: number }
   /** A nudge that couldn't go: none left, or too soon after the last; `wait` ms until the next may. */
   | { t: "nudgeRefused"; left: number; wait: number }
@@ -135,16 +172,22 @@ export type RoomMessage =
   | { t: "chat"; lines: ChatLine[]; muted: boolean }
   /** A new chat line, to both players' screens (not to one who muted its sender). */
   | { t: "said"; line: ChatLine }
+  /** A skip vote that can't be cast: `wait` ms until it may (0: not in this game, or not now). */
+  | { t: "skipRefused"; wait: number }
   /** A chat line that didn't go: too fast (`wait` ms until the next may), or nothing left after cleaning (`wait` 0). */
   | { t: "sayRefused"; wait: number }
   | { t: "error"; code: ErrorCode };
 
-export type LobbyRequest = { t: "seek"; v: number };
+export type LobbyRequest =
+  /** Look for a game: `n` 2 (the default) for two players, 4 for a table of three or four. */
+  | { t: "seek"; v: number; n?: Queue }
+  /** At a table with three looking, begin with those three instead of waiting for a fourth. */
+  | { t: "go" };
 
 export type LobbyMessage =
-  /** Still looking; `seekers` counts everyone looking right now, this browser included. */
+  /** Still looking; `seekers` counts the accounts looking in this queue right now, this one included. */
   | { t: "waiting"; seekers: number }
-  /** Paired: the game is in room `code`, both seats already taken. */
+  /** Paired: the game is in room `code`, every seat already taken. */
   | { t: "matched"; code: string }
   | { t: "error"; code: ErrorCode };
 
@@ -165,6 +208,12 @@ export type Summary =
       /** Closed for want of moves, without a result. */
       abandoned?: boolean;
       updatedAt: number;
+      /** Seats the invitation was made for, 2 to 4. */
+      max?: number;
+      /** Who has left the game, by seat; only games of three or four. */
+      out?: boolean[];
+      /** Each seat's place, from 1, once the game is over. */
+      places?: number[];
     };
 
 export type PastOutcome = "won" | "lost" | "draw" | "abandoned";
@@ -174,12 +223,28 @@ export interface PastGame {
   code: string;
   /** Which game in the room: rematches count up. */
   gameNo: number;
-  /** The other player's name when the game ended. */
+  /** The other player's name when the game ended; null in a game of three or four. */
   opponent: string | null;
   you: number;
+  /** The other player's score; in a game of three or four, the best of the others'. */
   them: number;
   outcome: PastOutcome;
   endedAt: number;
+  /** How many played; absent for two. */
+  players?: number;
+  /** This player's place, from 1; only games of three or four. */
+  place?: number;
+  /** Everyone at the table, by seat; only games of three or four. */
+  table?: PastSeat[];
+  /** This player's seat in `table`. */
+  seat?: number;
+}
+
+/** One seat of a finished game of three or four. `name` is null once its account is gone. */
+export interface PastSeat {
+  name: string | null;
+  score: number;
+  place: number;
 }
 
 /** An account's online record: the totals, and the latest games, newest first. */
@@ -215,6 +280,9 @@ export function parseRoomRequest(raw: string | ArrayBuffer): RoomRequest | null 
     case "hello":
       return isInt(m.v, 0, 1_000_000) ? { t: "hello", v: m.v } : null;
     case "join":
+    case "start":
+    case "leave":
+    case "skip":
     case "resign":
     case "rematch":
     case "cancel":
@@ -257,7 +325,17 @@ export function parseRoomRequest(raw: string | ArrayBuffer): RoomRequest | null 
 
 export function parseLobbyRequest(raw: string | ArrayBuffer): LobbyRequest | null {
   const m = parse(raw);
-  return m && m.t === "seek" && isInt(m.v, 0, 1_000_000) ? { t: "seek", v: m.v } : null;
+  if (m?.t === "go") return { t: "go" };
+  if (!m || m.t !== "seek" || !isInt(m.v, 0, 1_000_000)) return null;
+  if (m.n === undefined || m.n === 2) return { t: "seek", v: m.v };
+  return m.n === 4 ? { t: "seek", v: m.v, n: 4 } : null;
+}
+
+/** The players a new invitation is for (`n`, 2 to 4; 2 without it); null if it isn't one. */
+export function playersOf(query: URLSearchParams): number | null {
+  if (!query.has("n")) return 2;
+  const n = Number(query.get("n"));
+  return isInt(n, MIN_PLAYERS, MAX_PLAYERS) ? n : null;
 }
 
 /** The version a call's query carries (`v`); null if it carries none. */

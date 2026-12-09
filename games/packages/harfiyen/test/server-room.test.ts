@@ -17,9 +17,12 @@ import {
   OVER_TTL,
   rename,
   type Room,
+  skipVotes,
   stateFor,
   summaryOf,
 } from "../src/server/room.ts";
+import { leftWith, resultRows, resultStatements } from "../src/server/results.ts";
+import { SKIP_AFTER } from "../src/server/protocol.ts";
 import { tableFromJson } from "../src/view.ts";
 
 const words = Lexicon.parse(readFileSync(new URL("../data/kelimeler.txt", import.meta.url), "utf8"));
@@ -41,7 +44,9 @@ function deps(label = "deps"): Deps & { tick: (ms: number) => void } {
 const A = "a".repeat(64);
 const B = "b".repeat(64);
 const C = "c".repeat(64);
+const D = "d".repeat(64);
 const both = [true, true];
+const all = [true, true, true, true];
 
 const tableOf = (room: Room, pub: string) => {
   const message = stateFor(room, pub, both);
@@ -305,5 +310,295 @@ describe("nudges", () => {
     room = handle(handle(room, A, { t: "rematch" }, d).room!, B, { t: "rematch" }, d).room!;
     const again = stateFor(room, A, both);
     expect(again.t === "room" && again.room.nudges).toEqual([5, 5]);
+  });
+});
+
+const gameIn = (room: Room) => loadGame(room.game!)!;
+const infoOf = (room: Room, pub: string | null) => {
+  const message = stateFor(room, pub, all);
+  if (message.t !== "room") throw new Error("no room");
+  return message.room;
+};
+/** The seats that don't have the turn, and are still in. */
+const waiting = (room: Room): string[] => {
+  const game = gameIn(room);
+  return room.seats.filter((pub, seat): pub is string => pub !== null && seat !== game.turn && !game.out?.[seat]);
+};
+
+describe("a room for three or four", () => {
+  it("waits until every seat is taken, then starts with all of them", () => {
+    const d = deps("three");
+    const invite = createInvite("K7Q2XM", A, d, "Ana", 3);
+    expect(invite).toMatchObject({ phase: "waiting", max: 3 });
+    expect(invite.seats).toHaveLength(3);
+    expect(infoOf(invite, B)).toMatchObject({ max: 3, you: null, host: invite.host });
+
+    const one = handle(invite, B, { t: "join" }, d, "Bora");
+    expect(one).toMatchObject({ changed: true, broadcast: true });
+    expect(one.room!.phase).toBe("waiting");
+    expect(one.room!.seats.filter(Boolean)).toHaveLength(2);
+    expect(noticesFor(invite, one.room!)).toEqual([
+      { seat: invite.host, notice: expect.objectContaining({ title: "Davetine katılan var", body: expect.stringMatching(/^Bora #\d{4} katıldı \(2\/3\)\.$/) }) },
+    ]);
+
+    const full = handle(one.room!, C, { t: "join" }, d).room!;
+    expect(full.phase).toBe("playing");
+    expect([...full.seats].sort()).toEqual([A, B, C]);
+    expect(full.names!.filter(Boolean).sort()).toEqual(["Ana", "Bora"]);
+    const game = gameIn(full);
+    expect(game.racks).toHaveLength(3);
+    expect(game.out).toEqual([false, false, false]);
+    expect(infoOf(full, A)).toMatchObject({ max: 3, out: [false, false, false], skips: [false, false, false], skipped: [0, 0, 0] });
+    for (const pub of [A, B, C]) expect(tableOf(full, pub)?.rack).toHaveLength(7);
+    // Everyone hears the game has begun.
+    expect(noticesFor(one.room!, full).map((n) => [n.seat, n.notice.title])).toEqual([0, 1, 2].map((seat) => [seat, "Oyun başladı"]));
+    expect(handle(full, D, { t: "join" }, d).reply).toEqual({ t: "error", code: "dolu" });
+  });
+
+  it("starts early when the host says, with two at least; nobody else can", () => {
+    const d = deps("early");
+    const invite = createInvite("K7Q2XM", A, d, undefined, 4);
+    expect(handle(invite, A, { t: "start" }, d).changed).toBe(false);
+    const joined = handle(invite, B, { t: "join" }, d).room!;
+    expect(handle(joined, B, { t: "start" }, d).changed).toBe(false);
+    expect(handle(joined, C, { t: "start" }, d).changed).toBe(false);
+    const started = handle(joined, A, { t: "start" }, d);
+    expect(started).toMatchObject({ changed: true, broadcast: true });
+    const room = started.room!;
+    // The empty seats are gone; the chat follows whoever moved.
+    expect(room.phase).toBe("playing");
+    expect([...room.seats].sort()).toEqual([A, B]);
+    expect(room.max).toBe(4);
+    expect(gameIn(room).racks).toHaveLength(2);
+    expect(started.reseated!.map((old) => joined.seats[old])).toEqual(room.seats);
+    expect(infoOf(room, A)).toMatchObject({ max: 4, seats: [expect.any(Object), expect.any(Object)] });
+  });
+
+  it("lets a guest leave while it waits, not the host, and not once it has begun", () => {
+    const d = deps("leave");
+    const sub = { endpoint: "https://push.example.com/b", keys: { p256dh: "x".repeat(87), auth: "y".repeat(22) } };
+    let room = handle(createInvite("K7Q2XM", A, d, undefined, 3), B, { t: "join" }, d, "Bora").room!;
+    room = handle(room, B, { t: "push", sub }, d).room!;
+    const seat = room.seats.indexOf(B);
+    const left = handle(room, B, { t: "leave" }, d);
+    expect(left).toMatchObject({ changed: true, broadcast: true });
+    expect(left.room!.seats[seat]).toBeNull();
+    expect(left.room!.names![seat]).toBeNull();
+    expect(left.room!.push![seat]).toBeNull();
+    expect(handle(left.room!, A, { t: "leave" }, d).changed).toBe(false);
+    expect(handle(left.room!, C, { t: "leave" }, d).changed).toBe(false);
+    const playing = createMatched("Q9TR4K", [A, B, C], d);
+    expect(handle(playing, B, { t: "leave" }, d).changed).toBe(false);
+  });
+
+  it("goes on when someone resigns, and ends when one is left", () => {
+    const d = deps("resign3");
+    const room = createMatched("Q9TR4K", [A, B, C], d);
+    const [quitter, other] = waiting(room);
+    const turn = gameIn(room).turn;
+    const quit = handle(room, quitter!, { t: "resign" }, d).room!;
+    expect(quit.phase).toBe("playing");
+    const game = gameIn(quit);
+    const seat = quit.seats.indexOf(quitter!);
+    expect(game.out![seat]).toBe(true);
+    expect(game.turn).toBe(turn);
+    expect(infoOf(quit, A).out![seat]).toBe(true);
+    expect(leftWith(room, quit)).toEqual([seat]);
+    // Whoever left is told nothing more; nobody is told it's their turn again.
+    expect(noticesFor(room, quit)).toEqual([]);
+    expect(handle(quit, quitter!, { t: "pass", n: game.log.length }, d).reply).toMatchObject({ refusal: { kind: "out" } });
+    // Their place is settled now: last.
+    expect(resultRows(quit, 1, [seat]).results[0]).toMatchObject({ userId: quitter, place: 3, players: 3, outcome: "lost" });
+
+    const over = handle(quit, other!, { t: "resign" }, d).room!;
+    expect(over.phase).toBe("over");
+    const end = gameIn(over).over!;
+    expect(end.winner).toBe(turn);
+    expect(summaryOf(over, "Q9TR4K", A)).toMatchObject({ phase: "over", winner: turn, max: 3, places: end.places });
+    const told = noticesFor(quit, over);
+    expect(told.map((n) => n.seat).sort()).toEqual([0, 1, 2].filter((s) => s !== over.seats.indexOf(other!)));
+    expect(told.find((n) => n.seat === turn)!.notice.body).toMatch(/pes etti\. Kazandın/);
+    // The end writes the one who left again, against the final scores: an update, not a second row.
+    const finalGame = gameIn(over);
+    const quitterRow = resultRows(over, 2).results.find((r) => r.userId === quitter)!;
+    expect(quitterRow).toMatchObject({ place: 3, them: Math.max(...finalGame.scores.filter((_, s) => s !== seat)) });
+    const upsert = resultStatements(over, 2).find((st) => st.params.at(-1) === quitter)!;
+    expect(upsert.sql).toMatch(/ON CONFLICT \(user_id, code, game_no\) DO UPDATE SET you = excluded\.you, them = excluded\.them$/);
+    expect(resultStatements(quit, 1, [seat])[0]!.sql).toMatch(/^INSERT OR IGNORE/);
+  });
+
+  it("never lets one of four see another's rack, the seed or the bag", () => {
+    const d = deps("four");
+    let room = createMatched("Q9TR4K", [A, B, C, D], d);
+    expect(room.seats).toHaveLength(4);
+    let turns = 0;
+    while (room.phase === "playing") {
+      const game = gameIn(room);
+      for (const pub of [A, B, C, D]) {
+        const json = JSON.stringify(stateFor(room, pub, all));
+        expect(json).not.toContain(game.seed);
+        expect(json).not.toContain('"bag"');
+        expect(json).not.toContain("finalRacks");
+        room.seats.forEach((other, seat) => {
+          if (other !== pub && game.racks[seat].length) expect(json).not.toContain(`"rack":${JSON.stringify(game.racks[seat])}`);
+        });
+      }
+      const before = room;
+      room = botTurn(room, d);
+      const after = gameIn(room);
+      // Only the next player hears it's their turn; the end, everyone but the one who made it.
+      const notices = noticesFor(before, room);
+      if (!after.over) expect(notices).toEqual([{ seat: after.turn, notice: expect.objectContaining({ title: "Sıra sende" }) }]);
+      else expect(notices.map((n) => n.seat).sort()).toEqual([0, 1, 2, 3].filter((s) => s !== game.turn));
+      if (++turns > 300) throw new Error("game never ended");
+    }
+    expect(turns).toBeGreaterThan(15);
+    const end = JSON.parse(JSON.stringify(stateFor(room, A, all)));
+    expect(end.table.finalRacks).toHaveLength(4);
+    expect(end.table.over.places).toHaveLength(4);
+  }, 30_000);
+
+  it("sends a nudge to whoever has the turn, one every thirty seconds from anyone", () => {
+    const d = deps("nudge3");
+    const room = createMatched("Q9TR4K", [A, B, C], d);
+    const game = gameIn(room);
+    const [first, second] = waiting(room);
+    expect(handle(room, room.seats[game.turn]!, { t: "nudge" }, d).changed).toBe(false);
+    const nudged = handle(room, first!, { t: "nudge" }, d);
+    expect(nudged.nudge).toBe(game.turn);
+    expect(handle(nudged.room!, second!, { t: "nudge" }, d).reply).toMatchObject({ t: "nudgeRefused", left: 5, wait: 30_000 });
+    d.tick(30_000);
+    expect(handle(nudged.room!, second!, { t: "nudge" }, d).nudge).toBe(game.turn);
+  });
+
+  it("starts a rematch with those who ask, two at least, or all once all ask", () => {
+    const d = deps("rematch3");
+    let room = createMatched("Q9TR4K", [A, B, C], d);
+    room = handle(room, waiting(room)[0]!, { t: "resign" }, d).room!;
+    room = handle(room, waiting(room)[0]!, { t: "resign" }, d).room!;
+    expect(room.phase).toBe("over");
+
+    const one = handle(room, A, { t: "rematch" }, d).room!;
+    expect(noticesFor(room, one).map((n) => n.notice.title)).toEqual(["Rövanş", "Rövanş"]);
+    expect(handle(one, A, { t: "start" }, d).changed).toBe(false);
+    const two = handle(one, B, { t: "rematch" }, d).room!;
+    expect(two.phase).toBe("over");
+    // One who didn't ask can't start it; one who did can.
+    expect(handle(two, C, { t: "start" }, d).changed).toBe(false);
+    const started = handle(two, B, { t: "start" }, d);
+    const again = started.room!;
+    expect(again.phase).toBe("playing");
+    expect(again.gameNo).toBe(2);
+    expect([...again.seats].sort()).toEqual([A, B]);
+    expect(gameIn(again).racks).toHaveLength(2);
+    expect(started.reseated!.map((old) => two.seats[old])).toEqual(again.seats);
+    expect(infoOf(again, C).you).toBeNull();
+
+    // All three asking start it at once, all three again.
+    let all3 = handle(room, A, { t: "rematch" }, d).room!;
+    all3 = handle(all3, B, { t: "rematch" }, d).room!;
+    const full = handle(all3, C, { t: "rematch" }, d).room!;
+    expect(full.phase).toBe("playing");
+    expect(gameIn(full).racks).toHaveLength(3);
+  });
+});
+
+describe("a room stored before rooms had more than two seats", () => {
+  it("plays on to the end, with a rematch after", () => {
+    const d = deps("old");
+    const fresh = createMatched("Q9TR4K", [A, B], d);
+    // As the server of then wrote it: no max, no votes, no nudges yet.
+    const { max: _max, skips: _skips, skipped: _skipped, nudged: _n, nudgedAt: _na, ...old } = fresh;
+    let room: Room = JSON.parse(JSON.stringify(old));
+    expect(room.max).toBeUndefined();
+    expect(infoOf(room, A)).toMatchObject({ max: 2, nudges: [5, 5] });
+    expect(infoOf(room, A).out).toBeUndefined();
+    expect(infoOf(room, A).skips).toBeUndefined();
+    const waiter = room.seats[1 - gameIn(room).turn]!;
+    room = handle(room, waiter, { t: "nudge" }, d).room!;
+    expect(handle(room, waiter, { t: "skip" }, d).changed).toBe(false);
+    let turns = 0;
+    while (room.phase === "playing") {
+      room = botTurn(room, d);
+      if (++turns > 200) throw new Error("game never ended");
+    }
+    expect(summaryOf(room, "Q9TR4K", A)).toMatchObject({ phase: "over", max: 2, places: expect.any(Array) });
+    const rows = resultRows(room, 5);
+    expect(rows.seats).toEqual([]);
+    expect(rows.results.map((r) => r.players)).toEqual([undefined, undefined]);
+    room = handle(handle(room, A, { t: "rematch" }, d).room!, B, { t: "rematch" }, d).room!;
+    expect(room.phase).toBe("playing");
+    expect(room.seats).toEqual(fresh.seats);
+  }, 20_000);
+});
+
+describe("skipping a turn, in a game of three or four", () => {
+  it("waits a day, needs most of the others, and drops a player skipped twice in a row", () => {
+    const d = deps("skip");
+    let room = createMatched("Q9TR4K", [A, B, C], d);
+    const target = gameIn(room).turn;
+    const [x, y] = waiting(room);
+    expect(handle(room, x!, { t: "skip" }, d).reply).toEqual({ t: "skipRefused", wait: SKIP_AFTER });
+    expect(handle(room, room.seats[target]!, { t: "skip" }, d).changed).toBe(false);
+    d.tick(SKIP_AFTER);
+    const voted = handle(room, x!, { t: "skip" }, d);
+    expect(voted).toMatchObject({ changed: true, broadcast: true });
+    room = voted.room!;
+    expect(infoOf(room, A).skips!.filter(Boolean)).toHaveLength(1);
+    expect(handle(room, x!, { t: "skip" }, d).changed).toBe(false);
+    expect(gameIn(room).log).toHaveLength(0);
+
+    const before = room;
+    room = handle(room, y!, { t: "skip" }, d).room!;
+    let game = gameIn(room);
+    expect(game.log.at(-1)).toEqual({ player: target, kind: "pass", forced: true });
+    expect(game.turn).not.toBe(target);
+    expect(room.skips).toBeUndefined();
+    expect(room.skipped![target]).toBe(1);
+    const notices = noticesFor(before, room);
+    expect(notices).toContainEqual({ seat: target, notice: expect.objectContaining({ title: "Sıran atlandı" }) });
+    expect(notices).toContainEqual({ seat: game.turn, notice: expect.objectContaining({ title: "Sıra sende", body: expect.stringContaining("sırası atlandı") }) });
+
+    // The others play round to the target again; a vote is wiped by the next move.
+    d.tick(SKIP_AFTER);
+    room = handle(room, room.seats.find((_, s) => s !== target && s !== game.turn)!, { t: "skip" }, d).room!;
+    expect(room.skips).toBeDefined();
+    while (gameIn(room).turn !== target) room = botTurn(room, d);
+    expect(room.skips).toBeUndefined();
+    d.tick(SKIP_AFTER);
+    for (const pub of waiting(room)) room = handle(room, pub, { t: "skip" }, d).room!;
+    game = gameIn(room);
+    expect(game.log.at(-1)).toEqual({ player: target, kind: "resign", forced: true });
+    expect(game.out![target]).toBe(true);
+    expect(room.phase).toBe("playing");
+    // Two left: no more skipping.
+    d.tick(SKIP_AFTER);
+    expect(handle(room, waiting(room)[0]!, { t: "skip" }, d).reply).toEqual({ t: "skipRefused", wait: 0 });
+  });
+
+  it("forgives a player who moves in between", () => {
+    const d = deps("forgive");
+    let room = createMatched("Q9TR4K", [A, B, C], d);
+    const target = gameIn(room).turn;
+    d.tick(SKIP_AFTER);
+    for (const pub of waiting(room)) room = handle(room, pub, { t: "skip" }, d).room!;
+    expect(room.skipped![target]).toBe(1);
+    while (gameIn(room).turn !== target) room = botTurn(room, d);
+    room = botTurn(room, d);
+    expect(room.skipped![target]).toBe(0);
+  });
+
+  it("takes two of three in a game of four, and isn't there in a game of two", () => {
+    expect([skipVotes(3), skipVotes(4)]).toEqual([2, 2]);
+    const d = deps("skip4");
+    let room = createMatched("Q9TR4K", [A, B, C, D], d);
+    d.tick(SKIP_AFTER);
+    const [x, y] = waiting(room);
+    room = handle(room, x!, { t: "skip" }, d).room!;
+    room = handle(room, y!, { t: "skip" }, d).room!;
+    expect(gameIn(room).log.at(-1)).toMatchObject({ kind: "pass", forced: true });
+    const two = createMatched("Q9TR4K", [A, B], d);
+    d.tick(SKIP_AFTER);
+    expect(handle(two, waiting(two)[0]!, { t: "skip" }, d).changed).toBe(false);
   });
 });

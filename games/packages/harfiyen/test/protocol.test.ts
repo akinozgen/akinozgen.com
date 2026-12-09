@@ -12,9 +12,12 @@ import {
   MAX_SUMMARY,
   parseLobbyRequest,
   parseRoomRequest,
+  playersOf,
   PROTOCOL,
+  skipVotes,
   versionOf,
 } from "../src/server/protocol.ts";
+import * as engine from "../src/index.ts";
 
 const room = (value: unknown) => parseRoomRequest(JSON.stringify(value));
 
@@ -25,7 +28,7 @@ describe("room requests", () => {
     expect(room({ t: "play", n: 3, p: [[112, 5, 0], [113, 14, 1]] })).toEqual({ t: "play", n: 3, p: [[112, 5, 0], [113, 14, 1]] });
     expect(room({ t: "swap", n: 0, tiles: [3, 29] })).toEqual({ t: "swap", n: 0, tiles: [3, 29] });
     expect(room({ t: "pass", n: 7 })).toEqual({ t: "pass", n: 7 });
-    for (const t of ["join", "resign", "rematch", "cancel", "nudge"]) expect(room({ t, extra: "ignored" })).toEqual({ t });
+    for (const t of ["join", "start", "leave", "skip", "resign", "rematch", "cancel", "nudge"]) expect(room({ t, extra: "ignored" })).toEqual({ t });
     expect(room({ t: "say", text: "Merhaba!" })).toEqual({ t: "say", text: "Merhaba!" });
     expect(room({ t: "mute", on: true })).toEqual({ t: "mute", on: true });
 
@@ -69,6 +72,17 @@ describe("other requests", () => {
   it("are checked the same way", () => {
     expect(parseLobbyRequest(JSON.stringify({ t: "seek", v: 2, secret: "0123456789abcdef0123456789abcdef" }))).toEqual({ t: "seek", v: 2 });
     expect(parseLobbyRequest(JSON.stringify({ t: "seek" }))).toBeNull();
+    expect(parseLobbyRequest(JSON.stringify({ t: "seek", v: 3, n: 2 }))).toEqual({ t: "seek", v: 3 });
+    expect(parseLobbyRequest(JSON.stringify({ t: "seek", v: 3, n: 4 }))).toEqual({ t: "seek", v: 3, n: 4 });
+    for (const n of [3, 5, "4", 0]) expect(parseLobbyRequest(JSON.stringify({ t: "seek", v: 3, n }))).toBeNull();
+    expect(parseLobbyRequest(JSON.stringify({ t: "go", n: 4 }))).toEqual({ t: "go" });
+    expect(PROTOCOL).toBe(3);
+    // The browser counts skip votes as the server does, from the package itself.
+    expect(engine.skipVotes).toBe(skipVotes);
+    expect([3, 4].map(skipVotes)).toEqual([2, 2]);
+    expect(playersOf(new URLSearchParams("v=3"))).toBe(2);
+    for (const n of [2, 3, 4]) expect(playersOf(new URLSearchParams(`v=3&n=${n}`))).toBe(n);
+    for (const n of ["1", "5", "x", "", "2.5"]) expect(playersOf(new URLSearchParams(`v=3&n=${n}`))).toBeNull();
     const query = (text: string) => new URLSearchParams(text);
     expect(versionOf(query("v=2"))).toBe(2);
     expect(versionOf(query(""))).toBeNull();

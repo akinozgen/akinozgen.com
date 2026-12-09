@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_BURST, CHAT_KEEP, CHAT_PUSH_GAP, canChat, chatFor, cleanChat, emptyChat, mute, pushDue, pushed, say } from "../src/server/chat.ts";
+import { type Chat, CHAT_BURST, CHAT_KEEP, CHAT_PUSH_GAP, canChat, chatFor, chatResent, cleanChat, emptyChat, mute, pushDue, pushed, reseatChat, say } from "../src/server/chat.ts";
 import { CHAT_MAX } from "../src/server/protocol.ts";
-import { createInvite, createMatched, type Deps } from "../src/server/room.ts";
+import { createInvite, createMatched, type Deps, handle } from "../src/server/room.ts";
 import { seeded } from "../src/rng.ts";
+import { loadGame } from "../src/save.ts";
+import { Lexicon } from "../src/lexicon.ts";
 
 const T = 1_760_000_000_000;
 
@@ -127,5 +129,78 @@ describe("a room's chat", () => {
     const matched = createMatched("K7Q2XN", ["a".repeat(64), "b".repeat(64)], deps);
     expect(canChat(matched, 0)).toBe(true);
     expect(canChat(matched, null)).toBe(false);
+  });
+
+  it("keeps a line, a mute and a push for each of three or four seats", () => {
+    let chat = emptyChat(3);
+    expect(chat).toEqual({ lines: [], next: 1, sent: [[], [], []], muted: [false, false, false], pushedAt: [0, 0, 0] });
+    for (const [i, seat] of [0, 1, 2].entries()) {
+      const result = say(chat, seat, `selam ${seat}`, T + i * 60_000);
+      if ("refused" in result) throw new Error("refused");
+      chat = result.chat;
+    }
+    chat = mute(chat, 2, true)!;
+    expect(chatFor(chat, 2).lines.map((line) => line.from)).toEqual([2]);
+    expect(chatFor(chat, 0).lines).toHaveLength(3);
+    chat = pushed(chat, 1, T);
+    expect([pushDue(chat, 0, T), pushDue(chat, 1, T), pushDue(chat, 2, T)]).toEqual([true, false, false]);
+    let now = T;
+    const deps: Deps = { now: () => now++, seed: () => "s", random: seeded("chat3"), lexicon: () => { throw new Error("no words"); } };
+    const invite = createInvite("K7Q2XM", "a".repeat(64), deps, undefined, 3);
+    expect(canChat(invite, invite.host)).toBe(false);
+    const table = createMatched("K7Q2XN", ["a".repeat(64), "b".repeat(64), "c".repeat(64)], deps);
+    expect([0, 1, 2].every((seat) => canChat(table, seat))).toBe(true);
+  });
+
+  it("follows its seats into a rematch of fewer, the lines of those who went dropped", () => {
+    const chat = mute(talk([
+      [0, "bir"],
+      [1, "iki"],
+      [2, "üç"],
+    ]), 2, true)!;
+    const next = reseatChat(chat, [2, 0]);
+    expect(next.lines.map((line) => [line.from, line.text])).toEqual([
+      [1, "bir"],
+      [0, "üç"],
+    ]);
+    expect(next.muted).toEqual([true, false]);
+    expect(next.sent).toHaveLength(2);
+    expect(next.next).toBe(chat.next);
+  });
+
+  it("reads a chat stored when rooms had two seats", () => {
+    const old: Chat = JSON.parse('{"lines":[{"id":1,"from":1,"text":"selam","at":1}],"next":2,"sent":[[],[1]],"muted":[false,false],"pushedAt":[0,0]}');
+    const result = say(old, 0, "merhaba", T);
+    if ("refused" in result) throw new Error("refused");
+    expect(result.chat.lines.map((line) => line.from)).toEqual([1, 0]);
+    expect(chatFor(mute(result.chat, 0, true)!, 0).lines).toHaveLength(1);
+  });
+
+  it("goes to every screen again when a rematch moves the seats, numbered by the new ones", () => {
+    let now = T;
+    const deps: Deps = { now: () => now++, seed: () => `s${now}`, random: seeded("resend"), lexicon: () => Lexicon.parse("") };
+    const [a, b, c] = ["a", "b", "c"].map((x) => x.repeat(64));
+    let room = createMatched("K7Q2XN", [a!, b!, c!], deps);
+    const chat = talk(room.seats.map((_, seat) => [seat, `ben ${seat}`] as [number, string]));
+    const quitters = room.seats.filter((_, seat) => seat !== loadGame(room.game!)!.turn);
+    for (const pub of quitters) room = handle(room, pub!, { t: "resign" }, deps).room!;
+    expect(room.phase).toBe("over");
+    // The two who had the lines 0 and 2 ask, and start.
+    room = handle(room, room.seats[0]!, { t: "rematch" }, deps).room!;
+    room = handle(room, room.seats[2]!, { t: "rematch" }, deps).room!;
+    const started = handle(room, room.seats[0]!, { t: "start" }, deps);
+    expect(chatResent(room, started.room!)).toBe(true);
+    const moved = reseatChat(chat, started.reseated!);
+    for (const [seat, pub] of started.room!.seats.entries()) {
+      // Each line shows under the one who said it, whatever their new seat.
+      const said = chatFor(moved, seat).lines.find((line) => line.from === seat)!;
+      expect(said.text).toBe(`ben ${room.seats.indexOf(pub)}`);
+    }
+    // A game beginning opens it; a move, a two-player rematch and a waiting room don't send it again.
+    const invite = createInvite("K7Q2XM", a!, deps, undefined, 3);
+    expect(chatResent(invite, invite)).toBe(false);
+    const two = createMatched("K7Q2XP", [a!, b!], deps);
+    expect(chatResent({ ...two, phase: "waiting" }, two)).toBe(true);
+    expect(chatResent(two, { ...two, gameNo: 2 })).toBe(false);
   });
 });

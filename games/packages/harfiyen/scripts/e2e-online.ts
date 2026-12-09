@@ -2,7 +2,9 @@
  * Online play end to end, against a running Worker (the dev one by default):
  * an invitation taken by a second account, a whole game played by two
  * computer players through real sockets, a nudge, the chat, a stale action,
- * a reconnect, the summary and history, and two seekers paired by the lobby.
+ * a reconnect, the summary and history, two seekers paired by the lobby, a
+ * table of three (one drops out, the rest play on) and a table of three
+ * begun from the lobby with go.
  * Players are throwaway accounts: Firebase users made through its REST API,
  * signed in to the Worker, and deleted again at the end.
  *
@@ -151,7 +153,7 @@ const check = (ok: unknown, what: string): void => {
 
 /** The game as the mover sees it, enough for the computer to choose a move. */
 function asGame(table: Table): Game {
-  const racks = [table.rack, table.rack];
+  const racks = table.scores.map(() => table.rack);
   return {
     seed: table.id,
     rules: table.rules,
@@ -163,6 +165,7 @@ function asGame(table: Table): Game {
     first: table.first,
     log: table.log,
     idle: table.idle,
+    ...(table.out ? { out: table.out } : {}),
     over: table.over,
   };
 }
@@ -303,6 +306,156 @@ async function invitationAndGame(): Promise<void> {
   bAgain.close();
 }
 
+/** Plays the room to its end with the computer, each seat through its own socket; returns the turns played. */
+async function playOut(players: Client[], watcher: Client): Promise<number> {
+  let turns = 0;
+  for (;;) {
+    if (watcher.last!.room.phase === "over") return turns;
+    const table = watcher.table()!;
+    const mover = players.find((p) => p.last!.room.you === table.turn)!;
+    if (mover.table()!.log.length < table.log.length) {
+      await mover.until((m) => m.t === "room" && (tableFromJson(m.table)?.log.length ?? 0) >= table.log.length, "mover catching up");
+    }
+    const mine = mover.table()!;
+    const action = chooseMove(asGame(mine), words, "orta");
+    const n = mine.log.length;
+    mover.send(
+      action.kind === "play"
+        ? { t: "play", n, p: action.placements.map(toWire) }
+        : action.kind === "swap"
+          ? { t: "swap", n, tiles: action.tiles }
+          : { t: "pass", n },
+    );
+    await watcher.until((m) => m.t === "room" && (tableFromJson(m.table)?.log.length ?? 0) > n, `turn ${n + 1}`);
+    if (++turns > 300) throw new Error("game never ended");
+  }
+}
+
+async function tableOfThree(): Promise<void> {
+  console.log("a table of three");
+  const [accountA, accountB, accountC] = await Promise.all([account("Ayla"), account("Bora"), account("Cem")]);
+  const created = await get("oda", accountA, { n: "3" });
+  check(created.status === 201, `GET /oda?n=3 → 201 (got ${created.status})`);
+  check((await get("oda", accountA, { n: "5" })).status === 400, "GET /oda?n=5 → 400");
+  const { code } = (await created.json()) as { code: string };
+  const a = new Client("A3", accountA);
+  const b = new Client("B3", accountB);
+  const c = new Client("C3", accountC);
+  for (const client of [a, b, c]) {
+    await client.open(`ws/oda/${code}`);
+    client.send({ t: "hello", v: PROTOCOL });
+    await client.until((m) => m.t === "room", `${client.label}'s room`);
+  }
+  check(a.last!.room.max === 3 && a.last!.room.seats.length === 3, "an invitation for three, three seats");
+  const joinFrom = a.messages.length;
+  b.send({ t: "join" });
+  await a.until((m) => m.t === "room" && m.room.seats.filter(Boolean).length === 2, "B seated", 5000, joinFrom);
+  check(a.last!.room.phase === "waiting", "two of three: still waiting");
+  // A guest can't start it; the host could, but waits for the third.
+  b.send({ t: "start" });
+  c.send({ t: "join" });
+  for (const client of [a, b, c]) await client.until((m) => m.t === "room" && m.room.phase === "playing", `${client.label} playing`, 5000, 0);
+  check(a.last!.room.seats.length === 3 && a.table()!.scores.length === 3, "full: the game begins with three");
+  check(a.table()!.out?.length === 3 && [a, b, c].every((p) => p.table()!.rack.length === 7), "three racks, nobody out");
+  const racks = [a, b, c].map((p) => JSON.stringify(p.table()!.rack));
+  check([a, b, c].every((p, i) => racks.every((rack, j) => i === j || !JSON.stringify(p.messages).includes(`"rack":${rack}`))), "each sees only its own rack");
+  check(!JSON.stringify([a, b, c].map((p) => p.messages)).includes('"bag"'), "no bag on the wire");
+
+  // Chat reaches both others.
+  const fromB = b.messages.length;
+  const fromC = c.messages.length;
+  a.send({ t: "say", text: "Üçümüz bir masada" });
+  await b.until((m) => m.t === "said", "B hears A", 5000, fromB);
+  await c.until((m) => m.t === "said", "C hears A", 5000, fromC);
+  check(true, "a chat line reaches both others");
+
+  // A nudge goes to whoever has the turn; a second one right after, from the other, waits.
+  const turn = a.table()!.turn;
+  const players = [a, b, c];
+  const mover = players.find((p) => p.last!.room.you === turn)!;
+  const others = players.filter((p) => p !== mover);
+  const nudgeFrom = mover.messages.length;
+  others[0]!.send({ t: "nudge" });
+  await mover.until((m) => m.t === "nudge", "nudge to the mover", 5000, nudgeFrom);
+  const refusedFrom = others[1]!.messages.length;
+  others[1]!.send({ t: "nudge" });
+  await others[1]!.until((m) => m.t === "nudgeRefused" && m.wait > 0, "second nudge held back", 5000, refusedFrom);
+  check(true, "one nudge per 30 s to the mover, from anyone");
+  // Too early to vote a skip.
+  const skipFrom = others[0]!.messages.length;
+  others[0]!.send({ t: "skip" });
+  await others[0]!.until((m) => m.t === "skipRefused" && m.wait > 0, "skip too early", 5000, skipFrom);
+  check(true, "a skip vote before a day is turned down");
+
+  // One who doesn't have the turn resigns: out, the others play on.
+  const quitter = others[1]!;
+  const quitSeat = quitter.last!.room.you!;
+  const quitFrom = a.messages.length;
+  quitter.send({ t: "resign" });
+  await a.until((m) => m.t === "room" && (m.room.out?.[quitSeat] ?? false), "quitter out", 5000, quitFrom);
+  check(a.last!.room.phase === "playing" && a.table()!.turn === turn, "after a resign the game goes on, the turn where it was");
+  const turns = await playOut(players.filter((p) => p !== quitter), a);
+  const end = a.table()!.over!;
+  check(end.places?.length === 3 && end.places[quitSeat] === 3, `played to the end in ${turns} turns; the one who left is third (${end.places?.join(",")})`);
+
+  const summary = await get("ozet", accountB);
+  const rooms = ((await summary.json()) as { rooms: Array<{ code: string; places?: number[]; out?: boolean[]; max?: number }> }).rooms;
+  const mine = rooms.find((r) => r.code === code);
+  check(mine?.max === 3 && mine.places?.length === 3 && mine.out?.[quitSeat] === true, "summary: max, out and places");
+  const histories = await Promise.all([accountA, accountB, accountC].map(async (who) => ((await (await get("gecmis", who)).json()) as { history: { played: number; games: { code: string; players?: number; place?: number; seat?: number; table?: { place: number }[] }[] } }).history));
+  check(histories.every((h) => h.played === 1 && h.games[0]?.code === code && h.games[0].players === 3 && h.games[0].table?.length === 3), "history: all three have the game, with the table");
+  const quitterHistory = histories[[a, b, c].indexOf(quitter)]!;
+  check(quitterHistory.games[0]!.place === 3, "history: the one who left is third");
+  const finalScores = a.table()!.scores;
+  check(
+    (quitterHistory.games[0] as unknown as { them: number }).them === Math.max(...finalScores.filter((_, seat) => seat !== quitSeat)),
+    "history: the one who left is shown against the final scores",
+  );
+  check(
+    [a, b, c].every((p, i) => (histories[i]!.games[0] as { seat?: number }).seat === p.last!.room.you),
+    "history: each names its own seat at the table",
+  );
+
+  // A rematch with two of the three.
+  const [x, y] = players.filter((p) => p !== quitter);
+  let marks = [x!.messages.length, y!.messages.length];
+  x!.send({ t: "rematch" });
+  await y!.until((m) => m.t === "room" && m.room.rematch.filter(Boolean).length === 1, "one asked", 5000, marks[1]);
+  marks = [x!.messages.length, y!.messages.length];
+  y!.send({ t: "rematch" });
+  await x!.until((m) => m.t === "room" && m.room.rematch.filter(Boolean).length === 2, "two asked", 5000, marks[0]);
+  check(x!.last!.room.phase === "over", "two of three asking: not yet begun");
+  const [yFrom, quitterFrom] = [y!.messages.length, quitter.messages.length];
+  x!.send({ t: "start" });
+  await y!.until((m) => m.t === "room" && m.room.gameNo === 2 && m.room.phase === "playing", "rematch of two", 5000, yFrom);
+  await quitter.until((m) => m.t === "room" && m.room.gameNo === 2, "the third sees it go", 5000, quitterFrom);
+  check(y!.last!.room.seats.length === 2 && quitter.last!.room.you === null, "rematch with those who asked; the third has no seat");
+  for (const client of players) client.close();
+}
+
+async function lobbyTable(): Promise<void> {
+  console.log("a table from the lobby");
+  const accounts = await Promise.all([account(), account(), account()]);
+  const clients = accounts.map((who, i) => new Client(`T${i}`, who));
+  for (const client of clients) {
+    await client.open("ws/lobi");
+    client.send({ t: "seek", v: PROTOCOL, n: 4 });
+    await client.until((m) => (m as { t: string }).t === "waiting", `${client.label} waiting`);
+  }
+  await clients[0]!.until((m) => (m as unknown as { seekers: number }).seekers === 3, "three at the table", 5000, 0);
+  check(true, "three looking at a table");
+  const froms = clients.map((client) => client.messages.length);
+  clients[2]!.send({ t: "go" });
+  const codes = await Promise.all(clients.map(async (client, i) => ((await client.until((m) => (m as { t: string }).t === "matched", `${client.label} matched`, 5000, froms[i])) as unknown as { code: string }).code));
+  check(new Set(codes).size === 1, `go: three paired into room ${codes[0]}`);
+  const t = new Client("TR", accounts[0]!);
+  await t.open(`ws/oda/${codes[0]}`);
+  t.send({ t: "hello", v: PROTOCOL });
+  await t.until((m) => m.t === "room" && m.room.phase === "playing", "table playing");
+  check(t.last!.room.seats.length === 3 && t.table()!.scores.length === 3, "a game of three under way");
+  t.close();
+}
+
 async function lobby(): Promise<void> {
   console.log("lobby");
   const accountX = await account();
@@ -353,6 +506,8 @@ async function junk(): Promise<void> {
 try {
   await invitationAndGame();
   await lobby();
+  await tableOfThree();
+  await lobbyTable();
   await junk();
   console.log("all good");
 } finally {

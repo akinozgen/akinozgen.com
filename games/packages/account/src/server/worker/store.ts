@@ -79,11 +79,14 @@ export const IDLE_ACCOUNT = 2 * 365 * DAY;
  */
 export async function purgeIdle(db: D1Database, now: number): Promise<number> {
   const cutoff = now - IDLE_ACCOUNT;
-  const [, gone] = await db.batch([
+  const [, , gone] = await db.batch([
     db
       .prepare(
         "UPDATE harfiyen_results SET opponent = NULL, opponent_id = NULL WHERE opponent_id IN (SELECT id FROM users WHERE seen_at < ?)",
       )
+      .bind(cutoff),
+    db
+      .prepare("UPDATE harfiyen_result_seats SET name = NULL, user_id = NULL WHERE user_id IN (SELECT id FROM users WHERE seen_at < ?)")
       .bind(cutoff),
     db.prepare("DELETE FROM users WHERE seen_at < ?").bind(cutoff),
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now),
@@ -95,11 +98,12 @@ export async function purgeIdle(db: D1Database, now: number): Promise<number> {
  * The account and everything it holds: deleting the user row takes its
  * sessions, rooms, results and puzzle records with it (the tables' foreign
  * keys cascade). Its name also leaves other players' records of games
- * against it.
+ * against it, and the tables of games of three or four it sat at.
  */
 export async function removeAccount(db: D1Database, userId: string): Promise<void> {
   await db.batch([
     db.prepare("UPDATE harfiyen_results SET opponent = NULL, opponent_id = NULL WHERE opponent_id = ?").bind(userId),
+    db.prepare("UPDATE harfiyen_result_seats SET name = NULL, user_id = NULL WHERE user_id = ?").bind(userId),
     db.prepare("DELETE FROM users WHERE id = ?").bind(userId),
   ]);
 }

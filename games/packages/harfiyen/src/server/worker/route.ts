@@ -1,7 +1,7 @@
 import { sessionUser } from "../../../../account/src/server/worker/route.ts";
 import { publicId } from "../../names.ts";
 import { newCode } from "../codes.ts";
-import { codesOf, type ErrorCode, isSecret, MAX_SUMMARY, PROTOCOL, versionOf } from "../protocol.ts";
+import { codesOf, type ErrorCode, isSecret, MAX_SUMMARY, playersOf, PROTOCOL, versionOf } from "../protocol.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { forgetRooms, historyOf, roomsOf } from "./records.ts";
 import { NAME_HEADER, PLAYER_HEADER, vapidFrom } from "./room.ts";
@@ -88,9 +88,11 @@ export async function routeHarfiyen(request: Request, env: HarfiyenEnv): Promise
   const roomOf = (code: string) => env.HARFIYEN_ROOM.get(env.HARFIYEN_ROOM.idFromName(code));
 
   if (path === "/oda") {
+    const players = playersOf(url.searchParams);
+    if (players === null) return json({ error: "bozuk" }, 400);
     for (let attempt = 0; attempt < 4; attempt++) {
       const code = newCode(Math.random);
-      if (await roomOf(code).createInvite(code, user.id, user.name ?? "")) return json({ code }, 201);
+      if (await roomOf(code).createInvite(code, user.id, user.name ?? "", players)) return json({ code }, 201);
     }
     return json({ error: "limit" }, 503);
   }
