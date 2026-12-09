@@ -21,7 +21,16 @@ const INSTALL = "Bildirim için önce harfiyen'i ana ekrana ekle: Paylaş → An
  * The offer to send a notice when it's the player's turn: asked only from
  * a tap, put away for two weeks by "Şimdi değil", and gone once answered.
  */
-export function PushOffer({ invite = false, compact = false }: { invite?: boolean; compact?: boolean }): React.ReactElement | null {
+export function PushOffer({
+  invite = false,
+  table = false,
+  compact = false,
+}: {
+  invite?: boolean;
+  /** The invitation is to a table of three or four: more than one will come. */
+  table?: boolean;
+  compact?: boolean;
+}): React.ReactElement | null {
   const push = usePush();
   const [result, setResult] = useState<EnableResult | null>(null);
   const [asking, setAsking] = useState(false);
@@ -61,7 +70,9 @@ export function PushOffer({ invite = false, compact = false }: { invite?: boolea
           : compact
           ? null
           : invite
-            ? "Arkadaşın katılınca da haber veririz; sayfayı kapatsan bile."
+            ? table
+              ? "Masaya biri katılınca da haber veririz; sayfayı kapatsan bile."
+              : "Arkadaşın katılınca da haber veririz; sayfayı kapatsan bile."
             : "Sayfa kapalıyken de rakibin oynayınca haber veririz.";
 
   return (
@@ -70,7 +81,11 @@ export function PushOffer({ invite = false, compact = false }: { invite?: boolea
         <BellIcon />
       </span>
       <div className="push-offer__body">
-        <p className="push-offer__title">{invite ? "Arkadaşın katılınca haber verelim mi?" : "Sıra sana gelince haber verelim mi?"}</p>
+        <p className="push-offer__title">{invite
+            ? table
+              ? "Masaya biri katılınca haber verelim mi?"
+              : "Arkadaşın katılınca haber verelim mi?"
+            : "Sıra sana gelince haber verelim mi?"}</p>
         {text && <p className="push-offer__text">{text}</p>}
         <div className="push-offer__actions">
           {push.support === "ok" && (

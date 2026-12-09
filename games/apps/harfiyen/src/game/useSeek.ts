@@ -1,4 +1,4 @@
-import { type ErrorCode, type LobbyMessage, PROTOCOL } from "@harfiyen/engine";
+import { type ErrorCode, type LobbyMessage, PROTOCOL, type Queue } from "@harfiyen/engine";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { sessionLost } from "./session.ts";
 import { type Link, type LinkState, openLink, type SocketConstructor, socketUrl } from "./socket.ts";
@@ -6,25 +6,33 @@ import { type Link, type LinkState, openLink, type SocketConstructor, socketUrl 
 /** After this long without a partner, the other ways to play are offered beside the search. */
 export const FALLBACK_AFTER = 20_000;
 
+/** At a table, this many looking may begin without waiting for a fourth. */
+export const GO_WITH = 3;
+
 export interface Seek {
   searching: boolean;
-  /** Everyone looking right now, this player included; null until the lobby says. */
+  /** What is looked for: a game for two, or a table of three or four. */
+  queue: Queue;
+  /** Everyone looking in this queue right now, this player included; null until the lobby says. */
   seekers: number | null;
   /** Seconds since the search began. */
   elapsed: number;
   connection: LinkState;
   error: ErrorCode | null;
-  start: () => void;
+  start: (queue?: Queue) => void;
   stop: () => void;
+  /** At a table with three looking: begin with them rather than wait for a fourth. */
+  go: () => void;
 }
 
 /**
- * Looking for a random opponent: the lobby's socket, open while the search
- * lasts. Pairing hands back a room code; the search never gives up by
+ * Looking for a random opponent, or a table of three or four: the lobby's
+ * socket, open while the search lasts. Pairing hands back a room code; the search never gives up by
  * itself — after a while the other ways to play are offered beside it.
  */
 export function useSeek(onMatched: (code: string) => void, options: { WebSocket?: SocketConstructor } = {}): Seek {
   const [searching, setSearching] = useState(false);
+  const [queue, setQueue] = useState<Queue>(2);
   const [seekers, setSeekers] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [connection, setConnection] = useState<LinkState>("closed");
@@ -42,15 +50,17 @@ export function useSeek(onMatched: (code: string) => void, options: { WebSocket?
     setConnection("closed");
   }, []);
 
-  const start = useCallback(() => {
+  const start = useCallback((wanted: Queue = 2) => {
     if (link.current) return;
+    setQueue(wanted);
     setError(null);
     setSeekers(null);
     setElapsed(0);
     setSearching(true);
     link.current = openLink<LobbyMessage>({
       url: socketUrl("/api/harfiyen/ws/lobi"),
-      greeting: () => ({ t: "seek", v: PROTOCOL }),
+      // A game for two asks as it always has; a table says so.
+      greeting: () => (wanted === 4 ? { t: "seek", v: PROTOCOL, n: 4 } : { t: "seek", v: PROTOCOL }),
       final: ["surum", "kapali", "oturum"],
       WebSocket: WebSocketImpl,
       onState: setConnection,
@@ -80,8 +90,12 @@ export function useSeek(onMatched: (code: string) => void, options: { WebSocket?
     return () => clearInterval(timer);
   }, [searching]);
 
+  const go = useCallback(() => {
+    if (queue === 4 && seekers !== null && seekers >= GO_WITH) link.current?.send({ t: "go" });
+  }, [queue, seekers]);
+
   // Leaving the page ends the search.
   useEffect(() => () => link.current?.close(), []);
 
-  return { searching, seekers, elapsed, connection, error, start, stop };
+  return { searching, queue, seekers, elapsed, connection, error, start, stop, go };
 }

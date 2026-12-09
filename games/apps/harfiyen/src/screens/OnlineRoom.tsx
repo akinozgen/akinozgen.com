@@ -1,22 +1,22 @@
-import type { ErrorCode } from "@harfiyen/engine";
+import type { ErrorCode, RoomInfo } from "@harfiyen/engine";
 import { readJson, writeJson } from "@travelle/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChatButton, ChatDrawer, ChatIcon } from "../components/Chat.tsx";
 import { GiveUp } from "../components/GiveUp.tsx";
 import { Monogram } from "../components/Monogram.tsx";
-import { onlinePlayers } from "../components/players.tsx";
+import { onlinePlayers, type Players } from "../components/players.tsx";
 import { PushOffer } from "../components/PushOffer.tsx";
 import { SignInCard } from "../components/SignIn.tsx";
 import { RulesIcon, TopBar } from "../components/TopBar.tsx";
 import type { Lexicons } from "../game/lexicons.ts";
-import { splitName } from "../game/names.ts";
+import { listNames, splitName } from "../game/names.ts";
 import { go } from "../game/route.ts";
 import { ownerOf, useSession } from "../game/session.ts";
 import type { SocketConstructor } from "../game/socket.ts";
 import { playNudge } from "../game/sound.ts";
 import { locative } from "../game/turkish.ts";
-import { type OnlineGame, useOnlineGame } from "../game/useOnlineGame.ts";
+import { type OnlineGame, type SkipVote, useOnlineGame, waitingSeat, wasSeated } from "../game/useOnlineGame.ts";
 import { Dots, GameScreen } from "./GameScreen.tsx";
 
 const HUB = "#/cevrimici";
@@ -111,6 +111,9 @@ function RoomTop({ waiting, onRules, chat }: { waiting: number; onRules: () => v
 function LiveRoom({ code, lexicons, failed, onRetry, onRules, blocked, waiting, WebSocket, name }: RoomProps & { name: string }): React.ReactElement {
   const api = useOnlineGame(code, lexicons, { name, WebSocket });
   const { room, error } = api;
+  // Seated here once: a rematch of three or four that began without this player leaves them out.
+  const seated = useRef(false);
+  if (room?.you !== null && room?.you !== undefined) seated.current = true;
 
   // A nudge or a chat line blinks the title of a tab in the background.
   const [blink, setBlink] = useState<Blink | null>(null);
@@ -145,10 +148,13 @@ function LiveRoom({ code, lexicons, failed, onRetry, onRules, blocked, waiting, 
   // Seated in a game that has begun: nobody else may take a seat, so a visitor here has come too late.
   const late = room !== null && room.phase !== "waiting" && room.you === null;
   if ((error && ENDINGS.includes(error)) || late) {
+    const many = (room?.max ?? room?.seats.length ?? 2) > 2;
+    // Seated here before, on this page or before a reload: a rematch began without this player.
+    const why = late && (seated.current || ((room?.gameNo ?? 0) > 1 && wasSeated(code))) ? "sensiz" : late || error === "dolu" ? (many ? "masa" : "dolu") : error!;
     return (
       <>
         {top}
-        <RoomGone code={code} error={late ? "dolu" : error!} />
+        <RoomGone code={code} error={why} />
       </>
     );
   }
@@ -179,7 +185,16 @@ function LiveRoom({ code, lexicons, failed, onRetry, onRules, blocked, waiting, 
 }
 
 /** A word at the top for a few seconds: who nudged, or what the other player just wrote. */
-type Toast = { kind: "nudge"; text: string } | { kind: "chat"; name: string; text: string };
+type Toast = { kind: "nudge"; text: string } | { kind: "chat"; name: string; text: string } | { kind: "note"; text: string };
+
+/** Why a vote to skip didn't go: the server's clock says the day isn't up yet, or not in this game. */
+export function skipRefusedText(wait: number): string {
+  if (wait <= 0) return "Bu sırayı şu an atlatamazsın.";
+  // Rounded up: "in 23 hours" when 23 h 59 min are left would come too soon.
+  const minutes = Math.ceil(wait / 60_000);
+  const when = minutes > 60 ? `${Math.ceil(wait / 3_600_000)} saat sonra` : minutes > 1 ? `${minutes} dakika sonra` : "birazdan";
+  return `Henüz olmaz; ${when} oy verebilirsin.`;
+}
 
 function RoomGame({
   api,
@@ -204,27 +219,72 @@ function RoomGame({
   onChat: (open: boolean) => void;
 }): React.ReactElement {
   const room = api.room!;
-  const me = room.you ?? (room.host === null ? 0 : 1 - room.host);
-  const them = 1 - me;
+  // Three or four at the table (or invited to it); two play as they always have.
+  const many = room.seats.length > 2;
+  // Read from every state: a rematch of three or four can seat this player elsewhere.
+  const me = room.you ?? waitingSeat(room);
+  const table = api.table;
+  const them = many ? (table.turn >= 0 && table.turn !== me ? table.turn : (me + 1) % room.seats.length) : 1 - me;
   const fullNames = room.seats.map((seat) => seat?.name ?? null);
   const names = useMemo(() => room.seats.map((seat) => (seat ? splitName(seat.name).base : "Rakip")), [room.seats]);
   const online = useMemo(() => room.seats.map((seat) => seat?.online ?? false), [room.seats]);
-  const players = useMemo(() => onlinePlayers(me, names, online), [me, names, online]);
+  const players = useMemo(() => {
+    const all = onlinePlayers(
+      me,
+      names,
+      online,
+      room.seats.map((seat) => seat?.name ?? null),
+    );
+    // A table that waits shows only who has sat down: an empty seat has no score to show.
+    if (!many || room.phase !== "waiting") return all;
+    const others = all.others.filter((seat) => room.seats[seat] !== null);
+    const tones = ["bot", "third", "fourth"] as const;
+    return { ...all, others, tone: (seat: number) => (seat === me ? "you" : (tones[others.indexOf(seat)] ?? "bot")) };
+  }, [me, names, online, many, room.phase, room.seats]);
   const open = api.connection === "open";
   const down = useLater(!open, 1500);
-  const table = api.table;
   const other = fullNames[them];
+
+  // The rematch button: two ask and accept; at a bigger table, once two have asked, one of them begins it.
+  const mine = room.rematch[me] ?? false;
+  const theirs = room.rematch[them] ?? false;
+  const askers = room.rematch.filter(Boolean).length;
+  const again = !many
+    ? {
+        label: mine ? "Rövanş istendi" : theirs ? "Rövanşı kabul et" : "Rövanş iste",
+        disabled: mine || !open,
+        onClick: api.rematch,
+      }
+    : mine
+      ? askers >= 2
+        ? { label: `${askers} kişiyle başla`, disabled: !open, onClick: api.start }
+        : { label: "Rövanş istendi", disabled: true, onClick: api.rematch }
+      : { label: askers > 0 ? "Rövanşa katıl" : "Rövanş iste", disabled: !open, onClick: api.rematch };
 
   let instead: React.ReactNode = undefined;
   if (room.phase === "waiting") {
-    instead =
-      room.you === null ? (
-        <JoinCard host={fullNames[room.host ?? them]} onJoin={api.join} open={open} />
-      ) : (
-        <InviteCard code={code} onCancel={api.cancel} open={open} />
+    if (!many) {
+      instead =
+        room.you === null ? (
+          <JoinCard host={fullNames[room.host ?? them]} onJoin={api.join} open={open} />
+        ) : (
+          <InviteCard code={code} onCancel={api.cancel} open={open} />
+        );
+    } else if (room.you === null) {
+      instead = <JoinCard host={room.host === null ? null : fullNames[room.host]} onJoin={api.join} open={open} room={room} />;
+    } else if (room.you === room.host) {
+      instead = (
+        <InviteCard code={code} onCancel={api.cancel} open={open} room={room}>
+          <StartRow room={room} open={open} onStart={api.start} />
+        </InviteCard>
       );
+    } else {
+      instead = <SeatedCard code={code} room={room} open={open} onLeave={api.leave} />;
+    }
   } else if (room.phase === "over" && !table.over) {
-    instead = <ClosedCard api={api} me={me} them={them} other={other} />;
+    instead = <ClosedCard api={api} again={again} many={many} me={me} them={them} other={other} />;
+  } else if (room.phase === "playing" && api.out) {
+    instead = <OutCard table={table} me={me} />;
   }
 
   const meta = (
@@ -244,9 +304,6 @@ function RoomGame({
     </>
   );
 
-  const mine = room.rematch[me] ?? false;
-  const theirs = room.rematch[them] ?? false;
-
   // A nudge from the other side: the page shakes, the phone buzzes, a knock sounds, and a word says who.
   const [toast, setToast] = useState<Toast | null>(null);
   const nudged = api.nudged;
@@ -259,6 +316,12 @@ function RoomGame({
     setToast({ kind: "nudge", text: `${from ? splitName(from).base : "Rakibin"} seni dürttü!` });
     // Once per nudge; the room's names don't change it.
   }, [nudged]);
+
+  // A vote to skip the server turned down: said at the top, since the button goes until it may.
+  const skipRefused = api.skipRefused;
+  useEffect(() => {
+    if (skipRefused) setToast({ kind: "note", text: skipRefusedText(skipRefused.wait) });
+  }, [skipRefused]);
 
   // The other player's line, while the chat is out of sight: a word at the top that opens it. (It has popped already.)
   const heard = api.chat.heard;
@@ -273,7 +336,7 @@ function RoomGame({
   }, [chatOpen]);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), toast.kind === "nudge" ? NUDGE_TOAST_MS : CHAT_TOAST_MS);
+    const timer = setTimeout(() => setToast(null), toast.kind === "chat" ? CHAT_TOAST_MS : NUDGE_TOAST_MS);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -285,6 +348,10 @@ function RoomGame({
           toast.kind === "nudge" ? (
             <div className="toast" role="status" aria-live="assertive">
               <NudgeIcon />
+              {toast.text}
+            </div>
+          ) : toast.kind === "note" ? (
+            <div className="toast" role="status" aria-live="polite">
               {toast.text}
             </div>
           ) : (
@@ -317,8 +384,11 @@ function RoomGame({
         waitingStatus={
           <span className="status__waiting">
             <span>Sıra {other ? locative(other) : "rakibinde"}. Kapatabilirsin; oyun seni bekler.</span>
-            {room.phase === "playing" && (
-              <NudgeButton left={api.nudgesLeft} after={api.nudgeAfter} open={open} onNudge={api.nudge} />
+            {room.phase === "playing" && !api.out && (
+              <span className="status__buttons">
+                <NudgeButton left={api.nudgesLeft} after={api.nudgeAfter} open={open} onNudge={api.nudge} />
+                {api.skip?.open && <SkipButton skip={api.skip} name={players.name(api.skip.seat)} open={open} onSkip={api.voteSkip} />}
+              </span>
             )}
           </span>
         }
@@ -331,10 +401,11 @@ function RoomGame({
           )
         }
         instead={instead}
+        watching={room.phase === "playing" && api.out}
         end={{
-          againLabel: mine ? "Rövanş istendi" : theirs ? "Rövanşı kabul et" : "Rövanş iste",
-          againDisabled: mine || !open,
-          onAgain: api.rematch,
+          againLabel: again.label,
+          againDisabled: again.disabled,
+          onAgain: again.onClick,
           newLabel: "Oyunlara dön",
           onNew: () => go(HUB),
         }}
@@ -344,18 +415,18 @@ function RoomGame({
             <a className="button" href={HUB}>
               Oyunlara dön
             </a>
-            {room.phase === "playing" && <GiveUp disabled={!open} onConfirm={api.resign} />}
+            {room.phase === "playing" && !api.out && <GiveUp many={many} disabled={!open} onConfirm={api.resign} />}
           </>
         }
-        overExtra={<Rematch mine={mine} theirs={theirs} other={other} />}
+        overExtra={
+          many ? <TableRematch rematch={room.rematch} me={me} players={players} /> : <Rematch mine={mine} theirs={theirs} other={other} />
+        }
       />
       {api.chat.open &&
         createPortal(
           <ChatDrawer
             chat={api.chat}
-            me={me}
-            other={names[them]}
-            otherOnline={online[them]}
+            players={players}
             connected={open}
             open={chatOpen}
             wide={wide}
@@ -487,9 +558,39 @@ function useTurnTitle(yourTurn: boolean, blink: Blink | null): void {
   }, [yourTurn]);
 }
 
-function InviteCard({ code, onCancel, open }: { code: string; onCancel: () => void; open: boolean }): React.ReactElement {
-  const link = `${window.location.origin}${window.location.pathname}#/oda/${code}`;
-  const message = "harfiyen'de benimle bir el oynar mısın? Sırayla oynanır, acele yok:";
+/** The invitation's link, and the words that go with it. */
+function inviteLink(code: string): string {
+  return `${window.location.origin}${window.location.pathname}#/oda/${code}`;
+}
+
+function inviteMessage(max: number): string {
+  return max > 2
+    ? `harfiyen'de ${max} kişilik bir masa kurdum, gelir misin? Sırayla oynanır, acele yok:`
+    : "harfiyen'de benimle bir el oynar mısın? Sırayla oynanır, acele yok:";
+}
+
+/**
+ * The host's card while the room waits: the code and the link to send. At a
+ * table of three or four, who has sat down so far and (`children`) the way
+ * to begin without waiting for the rest.
+ */
+function InviteCard({
+  code,
+  onCancel,
+  open,
+  room,
+  children,
+}: {
+  code: string;
+  onCancel: () => void;
+  open: boolean;
+  /** A table of three or four. */
+  room?: RoomInfo;
+  children?: React.ReactNode;
+}): React.ReactElement {
+  const link = inviteLink(code);
+  const many = room !== undefined;
+  const message = inviteMessage(room?.seats.length ?? 2);
   const [copied, setCopied] = useState(false);
   const [asking, setAsking] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -520,8 +621,8 @@ function InviteCard({ code, onCancel, open }: { code: string; onCancel: () => vo
     <section className="invite" aria-label="Davet">
       <div className="invite__head">
         <div className="invite__heading">
-          <p className="invite__kicker">Davet hazır</p>
-          <h2 className="invite__title">Linki arkadaşına gönder</h2>
+          <p className="invite__kicker">{many ? `${room.seats.length} kişilik masa hazır` : "Davet hazır"}</p>
+          <h2 className="invite__title">{many ? "Linki arkadaşlarına gönder" : "Linki arkadaşına gönder"}</h2>
         </div>
         <div className="invite__code" role="img" aria-label={`Oda kodu: ${code.split("").join(" ")}`}>
           {code.split("").map((char, i) => (
@@ -578,10 +679,17 @@ function InviteCard({ code, onCancel, open }: { code: string; onCancel: () => vo
         </a>
       </div>
 
-      <PushOffer invite compact />
+      {many && <SeatList room={room} />}
+      {children}
+
+      <PushOffer invite table={many} compact />
 
       <div className="invite__foot">
-        <p className="invite__hint">Arkadaşın katılınca oyun başlar; bu sayfayı kapatabilirsin.</p>
+        <p className="invite__hint">
+          {many
+            ? "Masa dolunca oyun kendiliğinden başlar; bu sayfayı kapatabilirsin."
+            : "Arkadaşın katılınca oyun başlar; bu sayfayı kapatabilirsin."}
+        </p>
         {asking ? (
           <div className="invite__confirm" role="group" aria-label="Daveti geri al">
             <span>Link artık çalışmaz.</span>
@@ -610,19 +718,35 @@ function InviteCard({ code, onCancel, open }: { code: string; onCancel: () => vo
   );
 }
 
-function JoinCard({ host, onJoin, open }: { host: string | null; onJoin: () => void; open: boolean }): React.ReactElement {
+function JoinCard({
+  host,
+  onJoin,
+  open,
+  room,
+}: {
+  host: string | null;
+  onJoin: () => void;
+  open: boolean;
+  /** A table of three or four. */
+  room?: RoomInfo;
+}): React.ReactElement {
   return (
     <section className="join" aria-label="Davet">
       <div className="join__who">
         <Monogram name={host} size="lg" />
         <div className="join__text">
-          <p className="invite__kicker">Davet</p>
+          <p className="invite__kicker">{room ? `${room.seats.length} kişilik masa` : "Davet"}</p>
           <h2 className="join__title">
-            <strong>{host ?? "Biri"}</strong> seninle oynamak istiyor
+            <strong>{host ?? "Biri"}</strong> {room ? "seni masasına çağırıyor" : "seninle oynamak istiyor"}
           </h2>
         </div>
       </div>
-      <p className="join__hint">Sırayla oynanır, süre yok: hamleni yap, kapat; sıra sana gelince devam et.</p>
+      {room && <SeatList room={room} />}
+      <p className="join__hint">
+        {room
+          ? "Masa dolunca ya da masayı kuran başlatınca oyun başlar. Sırayla oynanır, süre yok."
+          : "Sırayla oynanır, süre yok: hamleni yap, kapat; sıra sana gelince devam et."}
+      </p>
       <div className="join__actions">
         <a className="button" href={HUB}>
           Vazgeç
@@ -635,11 +759,33 @@ function JoinCard({ host, onJoin, open }: { host: string | null; onJoin: () => v
   );
 }
 
+/** What the rematch button says and does. */
+interface Again {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}
+
 /** A game nobody moved in for a month: closed without a result. */
-function ClosedCard({ api, me, them, other }: { api: OnlineGame; me: number; them: number; other: string | null }): React.ReactElement {
+function ClosedCard({
+  api,
+  again,
+  many,
+  me,
+  them,
+  other,
+}: {
+  api: OnlineGame;
+  again: Again;
+  many: boolean;
+  me: number;
+  them: number;
+  other: string | null;
+}): React.ReactElement {
   const room = api.room!;
   const mine = room.rematch[me] ?? false;
   const theirs = room.rematch[them] ?? false;
+  const askers = room.seats.flatMap((seat, i) => (room.rematch[i] && i !== me && seat ? [splitName(seat.name).base] : []));
   return (
     <section className="join" aria-label="Oyun kapandı">
       <p className="invite__kicker">Oyun kapandı</p>
@@ -648,11 +794,19 @@ function ClosedCard({ api, me, them, other }: { api: OnlineGame; me: number; the
         <a className="button" href={HUB}>
           Oyunlara dön
         </a>
-        <button type="button" className="button button--primary" onClick={api.rematch} disabled={mine || api.connection !== "open"}>
-          {mine ? "Rövanş istendi" : theirs ? "Rövanşı kabul et" : "Yeniden oyna"}
-        </button>
+        {many ? (
+          <button type="button" className="button button--primary" onClick={again.onClick} disabled={again.disabled}>
+            {again.label === "Rövanş iste" ? "Yeniden oyna" : again.label}
+          </button>
+        ) : (
+          <button type="button" className="button button--primary" onClick={api.rematch} disabled={mine || api.connection !== "open"}>
+            {mine ? "Rövanş istendi" : theirs ? "Rövanşı kabul et" : "Yeniden oyna"}
+          </button>
+        )}
       </div>
-      {theirs && !mine && other && <p className="join__hint">{splitName(other).base} yeniden oynamak istiyor.</p>}
+      {many
+        ? askers.length > 0 && <p className="join__hint">{listNames(askers)} yeniden oynamak istiyor.</p>
+        : theirs && !mine && other && <p className="join__hint">{splitName(other).base} yeniden oynamak istiyor.</p>}
     </section>
   );
 }
@@ -674,6 +828,196 @@ function Rematch({ mine, theirs, other }: { mine: boolean; theirs: boolean; othe
   );
 }
 
+/**
+ * The rematch at a table of three or four: who has asked so far. Everyone
+ * asking begins it at once; two or more, and one of them may begin it with
+ * just those.
+ */
+function TableRematch({ rematch, me, players }: { rematch: readonly boolean[]; me: number; players: Players }): React.ReactElement {
+  const mine = rematch[me] ?? false;
+  const others = players.others.filter((seat) => rematch[seat]).map((seat) => players.name(seat));
+  const askers = others.length + (mine ? 1 : 0);
+  const all = askers === rematch.length;
+  const text = all
+    ? "Yeni oyun başlıyor…"
+    : mine
+      ? askers >= 2
+        ? `${listNames(others)} de istiyor. Herkesi bekleyebilir ya da şimdi isteyenlerle başlayabilirsin; istemeyenler yeni oyunda olmaz.`
+        : "Rövanş isteğin iletildi. Herkes isterse yeni oyun burada başlar; bir kişi daha isterse beklemeden başlayabilirsiniz."
+      : others.length > 0
+        ? `${listNames(others)} rövanş istiyor. Katılırsan yeni oyunda sen de olursun.`
+        : "Rövanş istersen aynı odada yeni bir oyun başlar; masada oturma sırası yeniden çekilir.";
+  return (
+    <div className={`panel__rematch${others.length > 0 && !mine ? " is-asked" : ""}`} role="status">
+      <h2 className="panel__title">Rövanş</h2>
+      <p>{text}</p>
+    </div>
+  );
+}
+
+/** Who has sat down at a table that waits, and the empty seats left. */
+function SeatList({ room }: { room: RoomInfo }): React.ReactElement {
+  const taken = room.seats.filter(Boolean).length;
+  return (
+    <section className="seats" aria-label="Masadakiler">
+      <p className="seats__head">
+        <span>Masadakiler</span>
+        <span className="seats__count" aria-label={`${room.seats.length} kişiden ${taken} kişi oturdu`}>
+          {taken}/{room.seats.length}
+        </span>
+      </p>
+      <ol className="seats__list">
+        {room.seats.map((seat, i) => (
+          <li key={i} className={`seats__seat${seat ? "" : " is-empty"}${i === room.you ? " is-you" : ""}`}>
+            <Monogram name={seat?.name ?? null} size="sm" />
+            <span className="seats__name">{seat ? (i === room.you ? "Sen" : splitName(seat.name).base) : "Boş yer"}</span>
+            {i === room.host && <span className="seats__tag">Kurdu</span>}
+            {seat && i !== room.you && (
+              <span className={`seats__dot ${seat.online ? "is-online" : "is-away"}`} title={seat.online ? "Burada" : "Şu an burada değil"} />
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** The host's way to begin before every seat is taken: two at least. */
+function StartRow({ room, open, onStart }: { room: RoomInfo; open: boolean; onStart: () => void }): React.ReactElement {
+  const taken = room.seats.filter(Boolean).length;
+  return (
+    <div className="seats__start">
+      <button type="button" className="button button--primary" onClick={onStart} disabled={!open || taken < 2}>
+        {taken < 2 ? "Başlat" : `${taken} kişiyle başlat`}
+      </button>
+      <p className="invite__hint">
+        {taken < 2 ? "Biri katılınca beklemeden başlatabilirsin." : "Boş yerler kalkar; oyun oturanlarla başlar."}
+      </p>
+    </div>
+  );
+}
+
+/** A player sat at someone else's table, waiting for it to fill or for its host to begin. */
+function SeatedCard({ code, room, open, onLeave }: { code: string; room: RoomInfo; open: boolean; onLeave: () => void }): React.ReactElement {
+  const host = room.host === null ? null : room.seats[room.host]?.name;
+  const [copied, setCopied] = useState(false);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2200);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(inviteLink(code));
+      setCopied(true);
+    } catch {
+      // Nothing to fall back on without the field: the host has the link too.
+    }
+  };
+  return (
+    <section className="join" aria-label="Bekleme odası">
+      <div className="join__text">
+        <p className="invite__kicker">Bekleme odası</p>
+        <h2 className="join__title">
+          {host ? (
+            <>
+              <strong>{splitName(host).base}</strong> masasındasın
+            </>
+          ) : (
+            "Masadasın"
+          )}
+        </h2>
+      </div>
+      <SeatList room={room} />
+      <p className="join__hint">Masa dolunca ya da masayı kuran başlatınca oyun başlar; bu sayfayı kapatabilirsin.</p>
+      <div className="join__actions">
+        {asking ? (
+          <>
+            <button type="button" className="button" onClick={() => setAsking(false)}>
+              Vazgeç
+            </button>
+            <button
+              type="button"
+              className="button button--danger"
+              disabled={!open}
+              onClick={() => {
+                onLeave();
+                go(HUB);
+              }}
+            >
+              Masadan kalk
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="button" onClick={() => setAsking(true)}>
+              Ayrıl
+            </button>
+            <button type="button" className="button" onClick={copy}>
+              {copied ? "Kopyalandı" : "Linki kopyala"}
+            </button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A player who has left the game, or been dropped from it: the rest play on, and this one watches. */
+function OutCard({ table, me }: { table: OnlineGame["table"]; me: number }): React.ReactElement {
+  const dropped = table.log.some((turn) => turn.kind === "resign" && turn.player === me && turn.forced);
+  return (
+    <section className="out-card" aria-label="Oyundan ayrıldın">
+      <p className="out-card__title">
+        <strong>{dropped ? "Sıran iki kez atlandığı için oyundan düştün." : "Oyundan ayrıldın."}</strong> Oyun diğerleriyle sürüyor; hamleleri
+        buradan izleyebilirsin, bitince sıralamada yerini görürsün.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * "Sırasını atla": at a table of three or four, once the player whose turn
+ * it is has let a day go by, the others may vote to pass for them. Enough
+ * votes and they pass; skipped twice in a row, they're out.
+ */
+function SkipButton({ skip, name, open, onSkip }: { skip: SkipVote; name: string; open: boolean; onSkip: () => void }): React.ReactElement | null {
+  // A day is long: a look once a minute is plenty, and the vote count comes with each state.
+  const [looked, look] = useState(0);
+  const now = Date.now();
+  useEffect(() => {
+    const wait = skip.after - Date.now();
+    if (wait <= 0) return;
+    const timer = setTimeout(() => look((n) => n + 1), Math.min(60_000, wait + 50));
+    return () => clearTimeout(timer);
+  }, [skip.after, looked]);
+  if (now < skip.after && skip.votes === 0) return null;
+  const why =
+    skip.strikes > 0
+      ? `${name} bir kez daha atlanırsa oyundan düşer.`
+      : `Yeterli oy çıkınca ${name} bu turu pas geçmiş sayılır.`;
+  const label = skip.voted ? `Oy verdin, ${skip.votes}/${skip.needed}` : `Sırasını atla, ${skip.votes}/${skip.needed} oy. ${why}`;
+  return (
+    <button
+      type="button"
+      className={`nudge-button skip-button${skip.voted ? " is-voted" : ""}`}
+      onClick={onSkip}
+      disabled={!open || skip.voted || now < skip.after}
+      aria-label={label}
+      title={why}
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M5 6v12l9-6zM18 6v12" />
+      </svg>
+      {skip.voted ? "Oy verdin" : "Sırasını atla"}
+      <span className="nudge-button__count" aria-hidden="true">
+        {skip.votes}/{skip.needed}
+      </span>
+    </button>
+  );
+}
+
 const GONE: Record<string, { title: string; text: string }> = {
   yok: {
     title: "Bu oda bulunamadı",
@@ -681,11 +1025,13 @@ const GONE: Record<string, { title: string; text: string }> = {
   },
   iptal: { title: "Davet geri alındı", text: "Bu daveti gönderen kişi geri aldı." },
   dolu: { title: "Bu oda dolu", text: "Bu oyunda iki oyuncu var; davete senden önce başka biri katılmış olabilir." },
+  masa: { title: "Bu masa dolu", text: "Oyun başladı; davete senden önce başkaları katılmış olabilir." },
+  sensiz: { title: "Rövanş sensiz başladı", text: "Rövanş isteyenler yeni oyuna başladı; bu masada artık yerin yok." },
   kapali: { title: "Çevrimiçi oyun şu an kapalı", text: "Biraz sonra yeniden dene. Bu arada bilgisayara karşı oynayabilirsin." },
   surum: { title: "harfiyen güncellendi", text: "Devam etmek için sayfayı yenile." },
 };
 
-function RoomGone({ code, error }: { code: string; error: ErrorCode }): React.ReactElement {
+function RoomGone({ code, error }: { code: string; error: ErrorCode | "masa" | "sensiz" }): React.ReactElement {
   const { title, text } = GONE[error] ?? GONE.yok;
   return (
     <main className="gone">

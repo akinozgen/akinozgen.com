@@ -1,7 +1,7 @@
 import type { Level } from "@harfiyen/engine";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { GiveUp } from "../components/GiveUp.tsx";
-import { BOT_PLAYERS } from "../components/players.tsx";
+import { botPlayers } from "../components/players.tsx";
 import { LEVEL_NAME } from "../components/Scores.tsx";
 import { Sheet } from "../components/Sheet.tsx";
 import { NewGameSheet } from "../components/Sheets.tsx";
@@ -13,7 +13,7 @@ import { useTingOnTheirMove } from "../game/sound.ts";
 import { HUMAN, useGame } from "../game/useGame.ts";
 import { Dots, GameScreen } from "./GameScreen.tsx";
 
-/** A game against the computer: the screen, its level and board, its record. */
+/** A game against one to three computers: the screen, their level and board, the record. */
 export function BotGame({
   lexicons,
   failed,
@@ -34,6 +34,7 @@ export function BotGame({
   const api = useGame(lexicons);
   const { table } = api;
   const stats = useStats(table, api.level);
+  const players = useMemo(() => botPlayers(api.bots), [api.bots]);
   useTingOnTheirMove(table, HUMAN);
   const [sheet, setSheet] = useState<"new" | "stats" | null>(null);
   const [preset, setPreset] = useState<Level | null>(null);
@@ -62,13 +63,13 @@ export function BotGame({
         lexicons={lexicons}
         failed={failed}
         onRetry={onRetry}
-        players={BOT_PLAYERS}
+        players={players}
         level={api.level}
         blocked={blocked || sheet !== null}
         meta={
           <>
             <button type="button" className="stage__level" onClick={() => setSheet("new")} title="Rakibi değiştir">
-              {LEVEL_NAME[api.level]} rakip
+              {api.bots > 1 ? `${LEVEL_NAME[api.level]} · ${api.bots} rakip` : `${LEVEL_NAME[api.level]} rakip`}
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="m7 10 5 5 5-5" />
               </svg>
@@ -79,7 +80,7 @@ export function BotGame({
         }
         waitingStatus={
           <span>
-            Bilgisayar düşünüyor
+            {players.name(table.turn)} düşünüyor
             <Dots />
           </span>
         }
@@ -115,9 +116,10 @@ export function BotGame({
         <NewGameSheet
           level={preset ?? api.level}
           kind={api.boardKind}
+          bots={api.bots}
           playing={playing}
-          onStart={(level, kind) => {
-            api.restart(level, kind);
+          onStart={(level, kind, bots) => {
+            api.restart(level, kind, bots);
             close();
           }}
           onClose={close}

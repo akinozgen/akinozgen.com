@@ -1,4 +1,4 @@
-import { type Table, type Level, upper } from "@harfiyen/engine";
+import { type Table, type Level, placesOf, upper } from "@harfiyen/engine";
 import { readJson, writeJson } from "@travelle/core";
 import { useEffect, useState } from "react";
 
@@ -19,8 +19,11 @@ export interface Stats {
   bestMove: { score: number; word: string; jokers?: number[] } | null;
   bingos: number;
   levels: Record<Level, { played: number; won: number }>;
-  /** The last few games, oldest first. */
-  recent: { you: number; bot: number; level: Level; result?: "won" | "lost" | "draw" }[];
+  /**
+   * The last few games, oldest first. `bot`: the best of the others' scores.
+   * `players` and `place` only for games of three or four; older saves lack `result`.
+   */
+  recent: { you: number; bot: number; level: Level; result?: "won" | "lost" | "draw"; players?: number; place?: number }[];
   seeds: string[];
 }
 
@@ -42,13 +45,21 @@ export function readStats(): Stats {
   return saved ? { ...emptyStats(), ...saved } : emptyStats();
 }
 
-/** A finished game folded into the record; a game already in it is left out. */
+/**
+ * A finished game folded into the record; a game already in it is left out.
+ * Only a first place of one's own is a win; a shared first is a draw, any
+ * other place a loss. In a game of three or four the place is kept as well.
+ */
 export function record(stats: Stats, game: Table, level: Level): Stats {
   if (!game.over || stats.seeds.includes(game.id)) return stats;
   const me = game.seat;
   const you = game.scores[me];
-  const bot = game.scores[1 - me];
-  const won = game.over.winner === me;
+  const bot = Math.max(...game.scores.filter((_, seat) => seat !== me));
+  const places = placesOf(game);
+  const place = places[me];
+  const won = place === 1 && game.over.winner === me;
+  const drawn = place === 1 && !won;
+  const players = game.scores.length;
   let bestMove = stats.bestMove;
   let bingos = stats.bingos;
   for (const turn of game.log) {
@@ -63,7 +74,7 @@ export function record(stats: Stats, game: Table, level: Level): Stats {
   return {
     played: stats.played + 1,
     won: stats.won + (won ? 1 : 0),
-    drawn: stats.drawn + (game.over.winner === null ? 1 : 0),
+    drawn: stats.drawn + (drawn ? 1 : 0),
     best: Math.max(stats.best, you),
     points: stats.points + you,
     bestMove,
@@ -71,7 +82,13 @@ export function record(stats: Stats, game: Table, level: Level): Stats {
     levels,
     recent: [
       ...stats.recent,
-      { you, bot, level, result: won ? ("won" as const) : game.over.winner === null ? ("draw" as const) : ("lost" as const) },
+      {
+        you,
+        bot,
+        level,
+        result: won ? ("won" as const) : drawn ? ("draw" as const) : ("lost" as const),
+        ...(players > 2 ? { players, place } : {}),
+      },
     ].slice(-RECENT),
     seeds: [...stats.seeds, game.id].slice(-SEEN),
   };

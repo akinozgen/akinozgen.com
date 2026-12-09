@@ -1,4 +1,4 @@
-import { PROTOCOL } from "@harfiyen/engine";
+import { PROTOCOL, tableFromJson } from "@harfiyen/engine";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,7 +13,7 @@ import {
   waitingOn,
 } from "../src/game/myGames.ts";
 import type { Session } from "../src/game/session.ts";
-import { api, ME, roomInfo, summary, tableFor } from "./fakes.ts";
+import { api, ME, roomInfo, summary, tableFor, tableRoom } from "./fakes.ts";
 
 const SESSION: Session = { status: "in", user: ME };
 const OTHER: Session = { status: "in", user: { ...ME, tag: "0042", name: "Cesur Tukan #0042", base: "Cesur Tukan", createdAt: 2 } };
@@ -90,6 +90,13 @@ describe("the list of games", () => {
     expect(stored.some((g) => g.code === "AAAAAA")).toBe(true);
     forgetGame("AAAAAA");
     expect((JSON.parse(localStorage.getItem("harfiyen:online:v1")!) as MyGame[]).some((g) => g.code === "AAAAAA")).toBe(false);
+  });
+
+  it("a game of three's own state becomes its summary: how many, who left, the places at the end", () => {
+    const over = { reason: "stuck", winner: 2, leftovers: [0, 0, 0] };
+    const table = { ...(tableFor(0, "kalemat", 0, 3) as object), scores: [30, 10, 50], out: [false, true, false], over, log: [{ player: 1, kind: "resign" }] };
+    const s = summaryOf(tableRoom({ phase: "over" }), tableFromJson(table)!);
+    expect(s).toMatchObject({ max: 3, out: [false, true, false], places: [2, 3, 1], scores: [30, 10, 50], winner: 2 });
   });
 
   it("a room's own state becomes its summary", () => {

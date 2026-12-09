@@ -208,8 +208,10 @@ give the same game — what a game between two browsers will need. The rules
 are the ones Turkish word-game players already know: the fixed board (8 K³,
 8 K², 8 H³, 24 H², a plain centre), Turkish Scrabble's hundred tiles, +30
 for all seven tiles, a ★ square worth +25 placed by the seed each game, and
-a game that ends on four passes or swaps in a row once fewer than twenty
-tiles are left. A
+a game that ends on two rounds of passes or swaps in a row (four moves
+between two players) once fewer than twenty tiles are left. Two to four
+play; with three or four, a player who resigns leaves the table, their
+tiles go back into the bag and the others play on. A
 "karışık" board scatters the same multipliers by the seed instead, in orbits
 of the board's eight symmetries and under a few spacing rules
 (`src/layout.ts`).
@@ -238,14 +240,14 @@ handler) with two Durable Objects from `packages/harfiyen/src/server/worker`:
 
 | Object | Does |
 | ------ | ---- |
-| `HarfiyenRoom`, one per room code | Holds the game — seed, bag and both racks — and sends each player only their own view (`Table`). Every move is checked with the full dictionary and stored as one row. Sockets hibernate: a room costs nothing between moves, and the browsers' keep-alive pings are answered without waking it. An alarm clears an unanswered invitation after a week, closes a game nobody has moved in for a month, and clears a finished room a week later. |
-| `HarfiyenLobby`, just one | Pairs two devices looking for a game at the same moment, makes their room and tells both where it is. It keeps the queue in its open sockets and writes nothing. |
+| `HarfiyenRoom`, one per room code | Holds the game — seed, bag and every rack — and sends each player only their own view (`Table`). Every move is checked with the full dictionary and stored as one row. Sockets hibernate: a room costs nothing between moves, and the browsers' keep-alive pings are answered without waking it. An alarm clears an unanswered invitation after a week, closes a game nobody has moved in for a month, and clears a finished room a week later. |
+| `HarfiyenLobby`, just one | Pairs players looking for a game at the same moment — two at a time, or a table of four (three may start without the fourth) — makes their room and tells them where it is. It keeps the queue in its open sockets and writes nothing. |
 
 | Endpoint | Does |
 | -------- | ---- |
-| `GET /api/harfiyen/oda` | A new invitation; answers its code, for a link `…/games/harfiyen/#/oda/CODE` |
+| `GET /api/harfiyen/oda?n=2–4` | A new invitation for `n` players (two if left out); answers its code, for a link `…/games/harfiyen/#/oda/CODE` |
 | `GET /api/harfiyen/ozet` | Up to 20 rooms summed up for the list of games, without opening them |
-| `WS /api/harfiyen/ws/oda/CODE` | The room: hello, join, play, swap, pass, resign, rematch, nudge, chat |
+| `WS /api/harfiyen/ws/oda/CODE` | The room: hello, join, start, leave, play, swap, pass, resign, skip, rematch, nudge, chat |
 | `WS /api/harfiyen/ws/lobi` | Looking for an opponent |
 | `GET /api/harfiyen/vapid` | The public key browsers subscribe to push with |
 
@@ -270,12 +272,20 @@ online play works and there are no notices. `GET /api/harfiyen/vapid` gives
 browsers the public half. On iPhones, Web Push reaches only a page added to
 the home screen.
 
-While waiting, a player may nudge the other — five times a game, thirty
-seconds apart — which shakes an open screen or, if none is open, sends a
-push. The two players can also talk: a line is cleaned on the server
+A table of three or four fills from the invitation link and starts when
+full, or earlier when its host starts it with at least two seated; seats
+are drawn at the start. Nobody's turn has a clock, so one player cannot
+hold the others for ever: once a turn has waited a day, the other players
+may vote to skip it, and a majority passes for that player; a player
+skipped twice in a row leaves the table. A rematch starts when everyone
+asks for it, or, once at least two have asked, with those who did.
+
+While waiting, a player may nudge the one whose turn it is — five times a
+game, thirty seconds apart for each player nudged — which shakes an open
+screen or, if none is open, sends a push. Players can also talk: a line is cleaned on the server
 (rude words starred, links cut, `src/server/chat.ts`), kept with the room's
-last fifty in a row of its own, and sent to both screens; a player may mute
-the other, here and by push, without the other being told. Someone away
+last fifty in a row of its own, and sent to every screen; a player may mute
+the others, here and by push, without them being told. Someone away
 hears of the chat by push at most every five minutes. A player gets a
 second between lines and ten a minute.
 
@@ -284,6 +294,6 @@ router and objects alone (`packages/harfiyen/dev`, with a development VAPID
 key in its untracked `.dev.vars`), and the game's Vite server proxies
 `/api/harfiyen` to it. `node scripts/e2e-online.ts [url]`
 (in `packages/harfiyen`) plays a whole game between two sockets, a nudge,
-the chat, a reconnect, a rematch and a lobby pairing against a running
-server.
+the chat, a reconnect, a rematch, a lobby pairing and tables of three
+(one from an invitation, one from the lobby) against a running server.
 

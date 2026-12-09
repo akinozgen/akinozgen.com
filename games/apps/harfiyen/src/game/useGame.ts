@@ -22,11 +22,17 @@ import { type PlayApi, useHand } from "./useHand.ts";
 export type { Draft } from "./useHand.ts";
 
 export const HUMAN = 0;
+/** The first computer's seat; with more of them, the rest follow. */
 export const BOT = 1;
+/** Computers at the table, at most. */
+export const MAX_BOTS = 3;
+/** How long each computer takes over its move, so each word can be seen arriving. */
+export const BOT_DELAY = 650;
 
 const SAVE_KEY = "harfiyen:game:v1";
 const LEVEL_KEY = "harfiyen:level:v1";
 const BOARD_KEY = "harfiyen:board:v1";
+const BOTS_KEY = "harfiyen:bots:v1";
 
 interface Saved {
   game: string;
@@ -34,11 +40,13 @@ interface Saved {
   view: number[];
 }
 
-/** A new game; the very first one the player starts, after that whoever didn't start the last. */
-function startGame(kind: BoardKind, first: number = HUMAN): Game {
+/** A new game against `bots` computers; the very first one the player starts, after that the seat after whoever started the last. */
+function startGame(kind: BoardKind, bots = 1, first: number = HUMAN): Game {
   const seed = freshSeed();
-  return newGame(seed, makeRules(seed, kind), TILE_SET, 2, first);
+  return newGame(seed, makeRules(seed, kind), TILE_SET, bots + 1, first);
 }
+
+const clampBots = (n: unknown): number => (typeof n === "number" && n >= 1 && n <= MAX_BOTS ? Math.floor(n) : 1);
 
 function restore(): Saved | null {
   const saved = readJson<Saved>(SAVE_KEY);
@@ -47,13 +55,21 @@ function restore(): Saved | null {
   return game ? saved : null;
 }
 
-/** A game against the computer, kept in this browser. */
+/**
+ * A game against one to three computers, kept in this browser. The player is
+ * seat 0; the computers take their turns one after another, each a beat
+ * apart. Saves from before there could be more than one hold a game of two.
+ */
 export function useGame(lexicons: Lexicons | null) {
   const [saved] = useState(restore);
   const [level, setLevel] = useState<Level>(() => saved?.level ?? readJson<Level>(LEVEL_KEY) ?? "kolay");
   /** The board kind new games get: the fixed one, or a fresh one each game. */
   const [boardKind, setBoardKind] = useState<BoardKind>(() => readJson<BoardKind>(BOARD_KEY) ?? "klasik");
-  const [game, setGame] = useState<Game>(() => (saved ? loadGame(saved.game)! : startGame(boardKind)));
+  const [game, setGame] = useState<Game>(() =>
+    saved ? loadGame(saved.game)! : startGame(boardKind, clampBots(readJson<number>(BOTS_KEY))),
+  );
+  /** Computers in this game; new games get as many unless told otherwise. */
+  const bots = game.racks.length - 1;
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [thinking, setThinking] = useState(false);
 
@@ -84,9 +100,9 @@ export function useGame(lexicons: Lexicons | null) {
     [game, lexicons],
   );
 
-  // The computer moves a beat after the player, so its word can be seen arriving.
+  // Each computer moves a beat after the one before, so its word can be seen arriving.
   useEffect(() => {
-    if (!lexicons || game.over || game.turn !== BOT) return;
+    if (!lexicons || game.over || game.turn === HUMAN) return;
     setThinking(true);
     timer.current = window.setTimeout(() => {
       const words = botWords(lexicons, level);
@@ -95,7 +111,7 @@ export function useGame(lexicons: Lexicons | null) {
       const settled = outcome.ok ? outcome : apply(game, { kind: "pass" }, words);
       setThinking(false);
       if (settled.ok) setGame(settled.game);
-    }, 650);
+    }, BOT_DELAY);
     return () => {
       window.clearTimeout(timer.current);
       setThinking(false);
@@ -117,29 +133,35 @@ export function useGame(lexicons: Lexicons | null) {
     if (yourTurn) run({ kind: "pass" });
   }, [yourTurn, run]);
 
-  /** Resigning works on either turn: the computer's move, if it's thinking, never lands. */
+  /**
+   * Resigning works on any turn: a computer's move, if it's thinking, never
+   * lands. With the one person gone the game is over, however many computers are left.
+   */
   const resign = useCallback(() => {
     if (game.over) return;
     window.clearTimeout(timer.current);
-    run({ kind: "resign" });
+    run({ kind: "resign", final: true });
   }, [game.over, run]);
 
   const restart = useCallback(
-    (next: Level, kind: BoardKind = boardKind) => {
+    (next: Level, kind: BoardKind = boardKind, count: number = bots) => {
       window.clearTimeout(timer.current);
-      const fresh = startGame(kind, (game.first ?? HUMAN) === HUMAN ? BOT : HUMAN);
+      const seats = clampBots(count) + 1;
+      // Going first passes round the table; a change in size starts it from whoever is next in the new one.
+      const fresh = startGame(kind, seats - 1, ((game.first ?? HUMAN) + 1) % seats);
       writeJson(LEVEL_KEY, next);
       writeJson(BOARD_KEY, kind);
+      writeJson(BOTS_KEY, seats - 1);
       setBoardKind(kind);
       setLevel(next);
       setGame(fresh);
       setRefusal(null);
     },
-    [boardKind, game.first],
+    [boardKind, bots, game.first],
   );
 
   const api: PlayApi = { ...hand, table, refusal, yourTurn, busy: thinking, submit, swap, pass, resign };
-  return { ...api, game, level, boardKind, thinking, restart };
+  return { ...api, game, level, boardKind, bots, thinking, restart };
 }
 
 export type GameApi = ReturnType<typeof useGame>;

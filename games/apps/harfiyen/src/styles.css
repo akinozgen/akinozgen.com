@@ -24,9 +24,11 @@
   --win-text: #237a35;
   --table: color-mix(in srgb, #ffffff 46%, transparent);
   --well: color-mix(in srgb, var(--ink-soft) 8%, transparent);
-  /* The two players, everywhere: scores, the log, the chart. */
+  /* The players, everywhere: scores, the log, the chart. The player, the next seat round, then two more. */
   --you: #3d55c8;
   --bot: #c8700a;
+  --third: #a03aa8;
+  --fourth: #11857a;
   /* The board: a slate frame, pale squares; the multipliers are tints of the square, not blocks of colour. */
   --frame-1: #bfcbdd;
   --frame-2: #a3b3ca;
@@ -91,6 +93,8 @@
     --well: color-mix(in srgb, var(--ink-soft) 9%, transparent);
     --you: #7088f0;
     --bot: #cc8026;
+    --third: #cf7ad6;
+    --fourth: #3cc2b2;
     --frame-1: #222b3a;
     --frame-2: #19202c;
     --frame-edge: rgb(0 0 0 / 45%);
@@ -143,6 +147,8 @@
   --well: color-mix(in srgb, var(--ink-soft) 9%, transparent);
   --you: #7088f0;
   --bot: #cc8026;
+  --third: #cf7ad6;
+  --fourth: #3cc2b2;
   --frame-1: #222b3a;
   --frame-2: #19202c;
   --frame-edge: rgb(0 0 0 / 45%);
@@ -5614,4 +5620,706 @@ html.is-chat-full body {
 
 .toast__text strong {
   font-weight: 800;
+}
+
+/* --- three or four at the table --- */
+
+.score--third,
+.log__turn--third {
+  --who: var(--third);
+}
+
+.score--fourth,
+.log__turn--fourth {
+  --who: var(--fourth);
+}
+
+.last--third .last__who {
+  color: var(--third);
+}
+
+.last--fourth .last__who {
+  color: var(--fourth);
+}
+
+.tile--fresh-third {
+  box-shadow:
+    inset 0 -0.07em 0 var(--tile-edge),
+    inset 0 0.035em 0 rgb(255 255 255 / 75%),
+    0 0 0 0.07em var(--third),
+    0 0.05em 0.2em color-mix(in srgb, var(--third) 45%, transparent);
+}
+
+.tile--fresh-fourth {
+  box-shadow:
+    inset 0 -0.07em 0 var(--tile-edge),
+    inset 0 0.035em 0 rgb(255 255 255 / 75%),
+    0 0 0 0.07em var(--fourth),
+    0 0.05em 0.2em color-mix(in srgb, var(--fourth) 45%, transparent);
+}
+
+.chart__key--third::before,
+.chart__end--third {
+  background: var(--third);
+  fill: var(--third);
+}
+
+.chart__key--fourth::before,
+.chart__end--fourth {
+  background: var(--fourth);
+  fill: var(--fourth);
+}
+
+.chart__line--third {
+  stroke: var(--third);
+}
+
+.chart__line--fourth {
+  stroke: var(--fourth);
+}
+
+/* The panel's card: two by two. */
+.board-score--many .board-score__sides {
+  grid-template-columns: 1fr 1fr;
+}
+
+.board-score--many .score__points {
+  font-size: 28px;
+}
+
+.score.is-out {
+  opacity: 0.55;
+}
+
+/* The phone's strip: one equal chip a seat, the bag at the end. */
+.strip--many {
+  grid-template-columns: repeat(var(--seats, 4), minmax(0, 1fr)) auto;
+  gap: 4px;
+}
+
+.strip--many .score {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+  height: 44px;
+  padding: 0 7px;
+}
+
+.strip--many .score__name {
+  gap: 4px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.strip--many .score__short {
+  display: inline;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.strip--many .score__dot {
+  width: 7px;
+  height: 7px;
+}
+
+.strip--many .score__points {
+  font-size: 19px;
+  line-height: 1.05;
+  transform-origin: left center;
+}
+
+.strip--many .dots {
+  left: auto;
+  right: 6px;
+  bottom: auto;
+  top: 50%;
+  color: var(--who);
+  transform: translateY(-50%);
+}
+
+/* The end of a game of three or four: everyone in order. */
+.standings {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 2px;
+  width: 100%;
+  max-width: 360px;
+  margin: 4px 0 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.standings__row {
+  --who: var(--you);
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto 34px;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 6px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.standings__row--bot {
+  --who: var(--bot);
+}
+
+.standings__row--third {
+  --who: var(--third);
+}
+
+.standings__row--fourth {
+  --who: var(--fourth);
+}
+
+.standings__row.is-you {
+  background: color-mix(in srgb, var(--who) 9%, transparent);
+}
+
+.standings__place {
+  font-weight: 800;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.standings__row.is-first .standings__place {
+  color: var(--win-text);
+}
+
+.standings__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.standings__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--who);
+}
+
+.standings__note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.standings__score {
+  font-size: 18px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  color: var(--who);
+}
+
+.standings__left {
+  font-size: 12px;
+  font-weight: 650;
+  text-align: right;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+/* How many computers: three buttons in a row. */
+.seats-pick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.seats-pick__one {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.seats-pick__one strong {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.seats-pick__one span:last-child {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.seats-pick__one.is-on {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.seats-pick__dots {
+  display: flex;
+  gap: 3px;
+}
+
+.seats-pick__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.seats-pick__dot--you {
+  background: var(--you);
+}
+
+.seats-pick__dot--bot {
+  background: var(--bot);
+}
+
+.seats-pick__dot--third {
+  background: var(--third);
+}
+
+.seats-pick__dot--fourth {
+  background: var(--fourth);
+}
+
+/* The standings take the banner's width; the buttons go under them. */
+.result--many .result__text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+/* --- tables of three or four online --- */
+
+/* The hub's "how many" switch, beside "Yeni oyun". */
+.start__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.start__head .panel__title {
+  margin: 0;
+}
+
+.players-pick {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  background: var(--well);
+  border-radius: 999px;
+}
+
+.players-pick__one {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.players-pick__one.is-on {
+  color: var(--ink);
+  background: var(--panel-solid);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.players-pick__dots {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 5px);
+  gap: 2px;
+}
+
+.players-pick__dots i {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+/* A table: "3 kişiyle başla" once three are looking. */
+.seek__go {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.seek__go p,
+.seek__note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* Who has sat down at a table that waits. */
+.seats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.seats__head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.seats__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.seats__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seats__seat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--well);
+  border-radius: 12px;
+}
+
+.seats__seat.is-empty {
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1.5px dashed color-mix(in srgb, var(--ink-soft) 30%, transparent);
+}
+
+.seats__seat.is-you {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--you) 50%, transparent);
+}
+
+.seats__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.seats__seat.is-empty .seats__name {
+  font-weight: 600;
+}
+
+.seats__tag {
+  flex: none;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  font-weight: 750;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 999px;
+}
+
+.seats__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.seats__dot.is-online {
+  background: var(--chain);
+}
+
+.seats__dot.is-away {
+  box-shadow: inset 0 0 0 1.5px var(--ink-soft);
+}
+
+.seats__start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.seats__start .invite__hint {
+  flex: 1 1 180px;
+  margin: 0;
+}
+
+/* The status line's two buttons: nudge, and the vote to skip. */
+.status__buttons {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.skip-button.is-voted .nudge-button__count {
+  color: var(--ink-soft);
+  background: var(--well);
+}
+
+/* Several badges overlapping: the others at a table. */
+.monograms {
+  grid-area: mono;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 40px;
+}
+
+.monograms .monogram {
+  width: 26px;
+  height: 26px;
+  font-size: 10px;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--well);
+}
+
+.monograms .monogram + .monogram {
+  margin-left: -6px;
+}
+
+.monograms--sm .monogram {
+  width: 22px;
+  height: 22px;
+  font-size: 9px;
+  border-radius: 7px;
+}
+
+.row__table {
+  margin-right: 2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border-radius: 999px;
+  vertical-align: 1px;
+}
+
+/* Chat at a bigger table: each writer's colour, and their name over the first of a run. */
+.chat-drawer__name--many {
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 15px;
+}
+
+.chat-drawer__member {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-drawer__member--bot {
+  --who: var(--bot);
+}
+
+.chat-drawer__member--third {
+  --who: var(--third);
+}
+
+.chat-drawer__member--fourth {
+  --who: var(--fourth);
+}
+
+.chat-drawer__member .chat-drawer__dot {
+  background: var(--who);
+}
+
+.chat-drawer__member .chat-drawer__dot.is-away {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--who);
+}
+
+.chat__line--bot {
+  --who: var(--bot);
+}
+
+.chat__line--third {
+  --who: var(--third);
+}
+
+.chat__line--fourth {
+  --who: var(--fourth);
+}
+
+.chat__line--bot,
+.chat__line--third,
+.chat__line--fourth {
+  background: color-mix(in srgb, var(--who) 11%, var(--panel-solid));
+}
+
+.chat__line.is-named {
+  margin-top: 8px;
+}
+
+.chat__from {
+  display: block;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--who, var(--ink-soft));
+}
+
+/*
+ * The end of a game of three or four. Wide, the standings and the buttons
+ * sit side by side, so the banner stays as short as the two-player one and
+ * its buttons on screen; on a phone each button keeps its label on one line.
+ */
+@media (min-width: 881px) {
+  .result--many {
+    flex-wrap: nowrap;
+    align-items: flex-end;
+    padding-block: 12px;
+  }
+
+  .result--many .standings {
+    margin: 2px 0 4px;
+  }
+
+  .result--many .standings__row {
+    padding-block: 1px;
+  }
+
+  .result--many .result__actions {
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.result--many .result__actions .button {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .result--many .result__actions .button {
+    padding-inline: 10px;
+  }
+}
+
+/* Out of a game that goes on: a word under the board in place of the rack, the board in full view. */
+.out-card {
+  padding: 14px 18px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 18px;
+  box-shadow: var(--panel-shadow);
+}
+
+.out-card__title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.out-card__title strong {
+  color: var(--ink);
+}
+
+/* The end labels in each line's colour, joined to their dots. */
+.chart__value--you {
+  fill: var(--you);
+}
+
+.chart__value--bot {
+  fill: var(--bot);
+}
+
+.chart__value--third {
+  fill: var(--third);
+}
+
+.chart__value--fourth {
+  fill: var(--fourth);
+}
+
+.chart__leader {
+  fill: none;
+  stroke-width: 1;
+  stroke-linecap: round;
+  opacity: 0.7;
+}
+
+.chart__leader--you {
+  stroke: var(--you);
+}
+
+.chart__leader--bot {
+  stroke: var(--bot);
+}
+
+.chart__leader--third {
+  stroke: var(--third);
+}
+
+.chart__leader--fourth {
+  stroke: var(--fourth);
+}
+
+/* A chip's short name runs to six letters: the longer ones come down a little to fit. */
+.strip--many .score__short.is-mid {
+  letter-spacing: 0;
+}
+
+.strip--many .score__short.is-long {
+  font-size: 9px;
+  letter-spacing: -0.01em;
+}
+
+/*
+ * Wide, a table's scores take two rows: with the notice offer open too, the
+ * moves and the chart keep room of their own, and the panel scrolls instead.
+ */
+@media (min-width: 881px) {
+  .panel:has(.board-score--many) > .tabs {
+    min-height: 210px;
+  }
+
+  .panel:has(.board-score--many) .tabs__body {
+    min-height: 150px;
+  }
+}
+
+/* "Oyundan ayrıl" and "Oyunlara dön" side by side, each on one line, each as wide as its words. */
+.panel__actions:has(> .giveup--leave) > .button {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+  white-space: nowrap;
 }

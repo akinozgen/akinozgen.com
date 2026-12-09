@@ -1,4 +1,4 @@
-import { MAX_SUMMARY, type RoomInfo, type Summary, type Table } from "@harfiyen/engine";
+import { MAX_SUMMARY, placesOf, type RoomInfo, type Summary, type Table } from "@harfiyen/engine";
 import { readJson, writeJson } from "@travelle/core";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, callApi } from "./api.ts";
@@ -135,11 +135,14 @@ export function summaryOf(room: RoomInfo, table: Table | null): LiveSummary {
     you: room.you,
     turn: table && !table.over && room.phase === "playing" ? table.turn : null,
     names: room.seats.map((seat) => seat?.name ?? null),
-    scores: table ? [...table.scores] : [0, 0],
+    scores: table ? [...table.scores] : room.seats.map(() => 0),
     winner: table?.over?.winner ?? null,
     rematch: [...room.rematch],
     ...(room.abandoned ? { abandoned: true } : {}),
     updatedAt: room.updatedAt,
+    ...(room.max !== undefined ? { max: room.max } : {}),
+    ...(table?.out ? { out: [...table.out] } : {}),
+    ...(table?.over && room.phase === "over" ? { places: placesOf(table) } : {}),
   };
 }
 

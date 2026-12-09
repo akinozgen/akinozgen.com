@@ -1,6 +1,7 @@
 import { CHAT_MAX, type ChatLine } from "@harfiyen/engine";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Chat } from "../game/useOnlineGame.ts";
+import type { Players, Tone } from "./players.tsx";
 
 /** Ready-made lines, sent with one tap. */
 export const PHRASES = [
@@ -54,7 +55,7 @@ function usePageShown(): boolean {
 export const CHAT_ID = "harfiyen-sohbet";
 
 /**
- * The chat with the other player, in a drawer of its own: down the right
+ * The chat with the other players, in a drawer of its own: down the right
  * edge beside the game on a computer (the board stays in play), the whole
  * screen on a phone. The lines so far fill it; the ready-made lines and the
  * box to type in sit at the bottom. Lines are only shown once the server
@@ -63,20 +64,15 @@ export const CHAT_ID = "harfiyen-sohbet";
  */
 export function ChatDrawer({
   chat,
-  me,
-  other,
-  otherOnline,
+  players,
   connected,
   open,
   wide,
   onClose,
 }: {
   chat: Chat;
-  /** This player's seat. */
-  me: number;
-  /** The other player's name. */
-  other: string;
-  otherOnline: boolean;
+  /** Who sits where: this player's seat, the others' names, colours and who is here. */
+  players: Players;
   /** The line to the server is up. */
   connected: boolean;
   open: boolean;
@@ -85,6 +81,9 @@ export function ChatDrawer({
   onClose: () => void;
 }): React.ReactElement {
   const { lines, refused, see } = chat;
+  const { me, others } = players;
+  const many = others.length > 1;
+  const here = (seat: number): boolean => players.online?.[seat] ?? false;
   const lastId = lines.length > 0 ? lines[lines.length - 1].id : 0;
   const [text, setText] = useState("");
   const typed = useRef<{ text: string; at: number } | null>(null);
@@ -299,19 +298,43 @@ export function ChatDrawer({
           <h2 className="chat-drawer__title" id={`${CHAT_ID}-title`}>
             Sohbet
           </h2>
-          <p className="chat-drawer__name">
-            <span className={`chat-drawer__dot ${otherOnline ? "is-online" : "is-away"}`} aria-hidden="true" />
-            <span className="chat-drawer__other">{other}</span>
-            <span className="sr-only">{otherOnline ? ", burada" : ", şu an burada değil"}</span>
-          </p>
+          {many ? (
+            <p className="chat-drawer__name chat-drawer__name--many">
+              {others.map((seat, i) => (
+                <span key={seat} className={`chat-drawer__member chat-drawer__member--${players.tone(seat)}`}>
+                  <span className={`chat-drawer__dot ${here(seat) ? "is-online" : "is-away"}`} aria-hidden="true" />
+                  <span className="chat-drawer__other">{players.short(seat)}</span>
+                  <span className="sr-only">
+                    {players.name(seat)}
+                    {here(seat) ? ", burada" : ", şu an burada değil"}
+                    {i < others.length - 1 ? "; " : ""}
+                  </span>
+                </span>
+              ))}
+            </p>
+          ) : (
+            <p className="chat-drawer__name">
+              <span className={`chat-drawer__dot ${here(others[0]) ? "is-online" : "is-away"}`} aria-hidden="true" />
+              <span className="chat-drawer__other">{players.name(others[0])}</span>
+              <span className="sr-only">{here(others[0]) ? ", burada" : ", şu an burada değil"}</span>
+            </p>
+          )}
         </div>
         <button
           type="button"
           role="switch"
           aria-checked={chat.muted}
           className={`chat-drawer__icon chat__mute${chat.muted ? " is-on" : ""}`}
-          aria-label="Rakibin mesajlarını gizle"
-          title={chat.muted ? "Rakibin mesajları gizli" : "Rakibin mesajlarını gizle"}
+          aria-label={many ? "Diğerlerinin mesajlarını gizle" : "Rakibin mesajlarını gizle"}
+          title={
+            many
+              ? chat.muted
+                ? "Diğerlerinin mesajları gizli"
+                : "Diğerlerinin mesajlarını gizle"
+              : chat.muted
+                ? "Rakibin mesajları gizli"
+                : "Rakibin mesajlarını gizle"
+          }
           disabled={!connected}
           onClick={() => chat.mute(!chat.muted)}
         >
@@ -338,11 +361,16 @@ export function ChatDrawer({
             {lines.map((line, i) => {
               const day = dayOf(line.at);
               const newDay = days && (i === 0 || dayOf(lines[i - 1].at) !== day);
+              const mine = line.from === me;
+              // At a bigger table each run of lines says who wrote it.
+              const named = many && !mine && (i === 0 || newDay || lines[i - 1].from !== line.from);
               return (
                 <ChatRow
                   key={line.id}
                   line={line}
-                  who={line.from === me ? null : other}
+                  who={mine ? null : players.name(line.from)}
+                  tone={many && !mine ? players.tone(line.from) : null}
+                  named={named}
                   fresh={line.id >= firstNew.current}
                   day={newDay ? dayLabel(day, today) : null}
                 />
@@ -389,14 +417,36 @@ export function ChatDrawer({
         <p className={`chat__note${waiting ? " is-waiting" : ""}`} role="status">
           {note}
         </p>
-        {chat.muted && <p className="chat__muted">Rakibinin mesajları gizli; bundan haberi olmaz.</p>}
+        {chat.muted && (
+          <p className="chat__muted">
+            {many ? "Diğerlerinin mesajları gizli; bundan haberleri olmaz." : "Rakibinin mesajları gizli; bundan haberi olmaz."}
+          </p>
+        )}
       </footer>
     </aside>
   );
 }
 
-/** One line, its time, and — when it starts a new day — the day above it. `who` is null for the player's own. */
-function ChatRow({ line, who, fresh, day }: { line: ChatLine; who: string | null; fresh: boolean; day: string | null }): React.ReactElement {
+/**
+ * One line, its time, and — when it starts a new day — the day above it.
+ * `who` is null for the player's own; at a bigger table another's line has
+ * its writer's colour (`tone`), and the first of a run their name.
+ */
+function ChatRow({
+  line,
+  who,
+  tone,
+  named,
+  fresh,
+  day,
+}: {
+  line: ChatLine;
+  who: string | null;
+  tone: Tone | null;
+  named: boolean;
+  fresh: boolean;
+  day: string | null;
+}): React.ReactElement {
   return (
     <>
       {day && (
@@ -404,8 +454,17 @@ function ChatRow({ line, who, fresh, day }: { line: ChatLine; who: string | null
           <span>{day}</span>
         </li>
       )}
-      <li className={`chat__line chat__line--${who === null ? "you" : "them"}${fresh ? " is-new" : ""}`}>
-        <span className="sr-only">{who ?? "Sen"}: </span>
+      <li
+        className={`chat__line chat__line--${who === null ? "you" : "them"}${tone ? ` chat__line--${tone}` : ""}${named ? " is-named" : ""}${fresh ? " is-new" : ""}`}
+      >
+        {named ? (
+          <span className="chat__from">
+            {who}
+            <span className="sr-only">: </span>
+          </span>
+        ) : (
+          <span className="sr-only">{who ?? "Sen"}: </span>
+        )}
         {line.text}
         <time className="chat__time" dateTime={new Date(line.at).toISOString()}>
           {clock.format(line.at)}

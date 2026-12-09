@@ -1,5 +1,6 @@
 import { CENTER, Premium, SIZE, type Table } from "@harfiyen/engine";
 import type { Draft } from "../game/useHand.ts";
+import type { Tone } from "./players.tsx";
 import { Tile, tileName } from "./Tile.tsx";
 
 export const LABEL: Record<number, string> = {
@@ -65,7 +66,7 @@ export function Board({
   /** Squares the last move filled, with the order they landed in. */
   fresh: ReadonlyMap<number, number>;
   /** Who made the last move. */
-  freshBy: "you" | "bot" | null;
+  freshBy: Tone | null;
   /** The draft square being dragged off, drawn faded. */
   dragging: number | null;
   /** The square a dragged tile is over. */

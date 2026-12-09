@@ -14,7 +14,7 @@ export const games: Game[] = [
     name: "harfiyen",
     tagline: "every letter counts",
     description:
-      "A word game in Turkish: seven tiles, a board of double and triple squares and a ★ worth 25. Play a computer that only uses words people know, or a friend online, a move at a time.",
+      "A word game in Turkish: seven tiles, a board of double and triple squares and a ★ worth 25. Play up to three computers that only use words people know, or friends online, two to four to a table, a move at a time.",
     year: "2026",
     tags: ["word game", "in Turkish", "online"],
   },

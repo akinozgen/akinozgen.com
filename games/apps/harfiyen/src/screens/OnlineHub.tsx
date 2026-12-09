@@ -1,10 +1,11 @@
 import type { User } from "@akinozgen/account";
 import { useAccount } from "@akinozgen/account/client";
-import { CODE_PATTERN, cleanName, encode, NAME_MAX, NAME_MIN, VALUES } from "@harfiyen/engine";
+import { CODE_PATTERN, cleanName, encode, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, NAME_MIN, placesOf, VALUES } from "@harfiyen/engine";
+import { readJson, writeJson } from "@travelle/core";
 import { randomName } from "@harfiyen/engine/name-words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HistoryCard } from "../components/History.tsx";
-import { Monogram } from "../components/Monogram.tsx";
+import { Monogram, MonogramStack } from "../components/Monogram.tsx";
 import { PushOffer, PushStatus } from "../components/PushOffer.tsx";
 import { SignInCard } from "../components/SignIn.tsx";
 import { Tile } from "../components/Tile.tsx";
@@ -12,17 +13,17 @@ import { RulesIcon, TopBar } from "../components/TopBar.tsx";
 import { ApiError, callApi } from "../game/api.ts";
 import { useHistory } from "../game/history.ts";
 import { groupGames, isYourTurn, type MyGame, type MyGamesApi, rememberGame } from "../game/myGames.ts";
-import { splitName } from "../game/names.ts";
+import { listNames, splitName } from "../game/names.ts";
 import { go } from "../game/route.ts";
 import { ownerOf, type Session } from "../game/session.ts";
 import { reloadForNewVersion } from "../game/socket.ts";
 import { ago } from "../game/turkish.ts";
-import { FALLBACK_AFTER, type Seek, useSeek } from "../game/useSeek.ts";
+import { FALLBACK_AFTER, GO_WITH, type Seek, useSeek } from "../game/useSeek.ts";
 import type { SocketConstructor } from "../game/socket.ts";
 
-/** A new invitation: the server makes the room and seats the signed-in account in it. */
-export async function createInvite(): Promise<string> {
-  const body = await callApi<{ code?: unknown }>("oda");
+/** A new invitation for `players` (2 to 4): the server makes the room and seats the signed-in account in it. */
+export async function createInvite(players = 2): Promise<string> {
+  const body = await callApi<{ code?: unknown }>("oda", players === 2 ? {} : { n: String(players) });
   if (typeof body.code !== "string" || !CODE_PATTERN.test(body.code)) throw new ApiError("bozuk", 200);
   rememberGame(body.code);
   return body.code;
@@ -72,8 +73,21 @@ export function OnlineHub({
   );
 }
 
+/** How many the player last wanted to play with, for the next new game. */
+const PLAYERS_KEY = "harfiyen:online-players:v1";
+
+function savedPlayers(): number {
+  const n = readJson<unknown>(PLAYERS_KEY);
+  return typeof n === "number" && n >= MIN_PLAYERS && n <= MAX_PLAYERS ? n : 2;
+}
+
 function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSocket?: SocketConstructor }): React.ReactElement {
   const [creating, setCreating] = useState(false);
+  const [players, setPlayers] = useState(savedPlayers);
+  const pick = (n: number): void => {
+    setPlayers(n);
+    writeJson(PLAYERS_KEY, n);
+  };
   const [problem, setProblem] = useState<string | null>(null);
   const seek = useSeek(
     (code) => {
@@ -108,7 +122,7 @@ function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSoc
     setProblem(null);
     setCreating(true);
     try {
-      const code = await createInvite();
+      const code = await createInvite(players);
       go(`#/oda/${code}`);
     } catch (error) {
       const code = error instanceof ApiError ? error.code : "ag";
@@ -129,14 +143,17 @@ function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSoc
             <Searching seek={seek} creating={creating} onInvite={invite} />
           ) : (
             <>
-              <h2 className="panel__title">Yeni oyun</h2>
-              <button type="button" className="start__option start__option--primary" onClick={seek.start}>
+              <div className="start__head">
+                <h2 className="panel__title">Yeni oyun</h2>
+                <PlayersPick value={players} onPick={pick} />
+              </div>
+              <button type="button" className="start__option start__option--primary" onClick={() => seek.start(players === 2 ? 2 : 4)}>
                 <span className="start__icon" aria-hidden="true">
                   <DiceIcon />
                 </span>
                 <span className="start__text">
-                  <strong>Rastgele rakip</strong>
-                  <small>Şu an arayan biriyle eşleş</small>
+                  <strong>{players === 2 ? "Rastgele rakip" : "Rastgele masa"}</strong>
+                  <small>{players === 2 ? "Şu an arayan biriyle eşleş" : "Arayanlarla 3–4 kişilik masaya otur"}</small>
                 </span>
                 <Chevron />
               </button>
@@ -148,8 +165,8 @@ function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSoc
                   </svg>
                 </span>
                 <span className="start__text">
-                  <strong>{creating ? "Davet hazırlanıyor…" : "Arkadaşını çağır"}</strong>
-                  <small>Link oluştur, istediğine gönder</small>
+                  <strong>{creating ? "Davet hazırlanıyor…" : players === 2 ? "Arkadaşını çağır" : "Arkadaşlarını çağır"}</strong>
+                  <small>{players === 2 ? "Link oluştur, istediğine gönder" : `${players} kişilik masa kur, linki gönder`}</small>
                 </span>
                 <Chevron />
               </button>
@@ -170,6 +187,33 @@ function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSoc
         <HistoryCard state={history} now={now} />
       </div>
     </main>
+  );
+}
+
+/** How many play: two face to face, or a table of three or four. */
+function PlayersPick({ value, onPick }: { value: number; onPick: (n: number) => void }): React.ReactElement {
+  return (
+    <div className="players-pick" role="radiogroup" aria-label="Kaç kişi">
+      {[2, 3, 4].map((n) => (
+        <button
+          key={n}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          aria-label={`${n} kişi`}
+          title={n === 2 ? "İki kişi, karşılıklı" : `${n} kişilik masa`}
+          className={`players-pick__one${value === n ? " is-on" : ""}`}
+          onClick={() => onPick(n)}
+        >
+          <span className="players-pick__dots" aria-hidden="true">
+            {Array.from({ length: n }, (_, k) => (
+              <i key={k} />
+            ))}
+          </span>
+          {n}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -310,14 +354,20 @@ function Me({ user, offered }: { user: User; offered: boolean }): React.ReactEle
 
 function Searching({ seek, creating, onInvite }: { seek: Seek; creating: boolean; onInvite: () => void }): React.ReactElement {
   const { seekers, elapsed } = seek;
+  const table = seek.queue === 4;
   const count =
     seek.connection !== "open" && seekers === null
       ? "Sunucuya bağlanıyor…"
       : seekers === null
         ? "Lobiye girdin…"
         : seekers <= 1
-          ? "Şu an arayan yalnız sensin"
-          : `Şu an ${seekers} kişi arıyor`;
+          ? table
+            ? "Masada şu an yalnız sen varsın"
+            : "Şu an arayan yalnız sensin"
+          : table
+            ? `Masada ${seekers} kişi bekliyor`
+            : `Şu an ${seekers} kişi arıyor`;
+  const canGo = table && seekers !== null && seekers >= GO_WITH && seek.connection === "open";
   const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
   return (
     <div className="seek">
@@ -326,14 +376,23 @@ function Searching({ seek, creating, onInvite }: { seek: Seek; creating: boolean
           <span />
         </span>
         <div className="seek__text">
-          <p className="seek__title">Rakip aranıyor…</p>
+          <p className="seek__title">{table ? "Masa kuruluyor…" : "Rakip aranıyor…"}</p>
           <p className="seek__count">{count}</p>
         </div>
         <span className="seek__time" aria-hidden="true">
           {time}
         </span>
       </div>
-      {elapsed * 1000 >= FALLBACK_AFTER && (
+      {canGo && (
+        <div className="seek__go">
+          <button type="button" className="button button--primary" onClick={seek.go}>
+            {GO_WITH} kişiyle başla
+          </button>
+          <p>Dördüncü kişi gelince masa kendiliğinden kurulur.</p>
+        </div>
+      )}
+      {table && !canGo && <p className="seek__note">Dört kişi olunca masa kendiliğinden kurulur; üç kişi olunca beklemeden başlayabilirsiniz.</p>}
+      {elapsed * 1000 >= FALLBACK_AFTER && !canGo && (
         <div className="seek__fallback">
           <p>Şu an pek arayan yok. Aramaya devam ederken istersen:</p>
           <div className="seek__ways">
@@ -432,6 +491,7 @@ function Rows({ games, now }: { games: MyGame[]; now: number }): React.ReactElem
 
 function GameRow({ game, now }: { game: MyGame; now: number }): React.ReactElement {
   const s = game.summary;
+  if (s && s.names.length > 2) return <TableRow game={game} s={s} now={now} />;
   const you = s?.you ?? 0;
   const them = 1 - you;
   const opponent = s && s.phase !== "waiting" ? (s.names[them] ?? null) : null;
@@ -483,6 +543,69 @@ function GameRow({ game, now }: { game: MyGame; now: number }): React.ReactEleme
         </span>
       )}
       <span className="row__when">{ago(s?.updatedAt ?? game.added, now)}</span>
+      <span className={`chip chip--${tone}`}>{chip}</span>
+    </a>
+  );
+}
+
+/** A game of three or four in the list: who else sits at it, the player's score against the best of the rest, and how it stands. */
+function TableRow({ game, s, now }: { game: MyGame; s: NonNullable<MyGame["summary"]>; now: number }): React.ReactElement {
+  const you = s.you ?? 0;
+  const seats = s.names.length;
+  const others = s.names.map((name, seat) => ({ name, seat })).filter(({ seat }) => seat !== you);
+  const sitting = others.filter(({ name }) => name !== null);
+  const best = Math.max(...others.map(({ seat }) => s.scores[seat] ?? 0));
+  const out = s.out?.[you] === true;
+  const asked = s.rematch?.some((on, seat) => on && seat !== you) && !s.rematch?.[you];
+
+  let chip: string;
+  let tone: string;
+  if (s.phase === "waiting") {
+    chip = "Davet";
+    tone = "invite";
+  } else if (s.phase === "over" && s.abandoned) {
+    chip = "Kapandı";
+    tone = "draw";
+  } else if (s.phase === "over" && asked) {
+    chip = "Rövanş isteniyor";
+    tone = "turn";
+  } else if (s.phase === "over") {
+    const places = s.places ?? placesOf({ scores: s.scores, log: [], out: s.out, over: null });
+    const place = places[you] ?? seats;
+    const shared = places.filter((p) => p === 1).length > 1;
+    chip = place === 1 ? (shared ? "Berabere" : "Kazandın") : `${place}. oldun`;
+    tone = place === 1 ? (shared ? "draw" : "won") : "lost";
+  } else if (out) {
+    chip = "Ayrıldın";
+    tone = "draw";
+  } else if (isYourTurn(s)) {
+    chip = "Sıra sende";
+    tone = "turn";
+  } else {
+    chip = "Sıra onda";
+    tone = "wait";
+  }
+
+  const names = sitting.map(({ name }) => splitName(name!).base);
+  return (
+    <a className={`row row--table row--${tone}`} href={`#/oda/${game.code}`}>
+      <MonogramStack names={sitting.length > 0 ? sitting.map(({ name }) => name) : [null]} />
+      <span className="row__name">
+        <span className="row__table">{s.phase === "waiting" ? `${seats - s.names.filter((n) => n === null).length}/${seats}` : `${seats} kişi`}</span>{" "}
+        {s.phase === "waiting" ? (names.length > 0 ? listNames(names) : "Davet linki") : listNames(names)}
+      </span>
+      {s.phase !== "waiting" ? (
+        <span className="row__score" aria-label={`Sen ${s.scores[you]}, en yüksek rakip ${best}`}>
+          <b>{s.scores[you]}</b>
+          <i aria-hidden="true">–</i>
+          <span>{best}</span>
+        </span>
+      ) : (
+        <span className="row__code" aria-label={`Kod ${game.code}`}>
+          {game.code}
+        </span>
+      )}
+      <span className="row__when">{ago(s.updatedAt, now)}</span>
       <span className={`chip chip--${tone}`}>{chip}</span>
     </a>
   );

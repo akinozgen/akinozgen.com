@@ -1,7 +1,7 @@
 import { copyBoard, decode, EMPTY, readPlay, type Table, type Turn, upper } from "@harfiyen/engine";
 import { useMemo } from "react";
 import type { Lexicons } from "../game/lexicons.ts";
-import { usePlayers } from "./players.tsx";
+import { leavingTable, usePlayers } from "./players.tsx";
 import { describe } from "./Scores.tsx";
 import { Tile } from "./Tile.tsx";
 
@@ -51,9 +51,8 @@ export function LastMove({ game, lexicons }: { game: Table; lexicons: Lexicons |
     );
   }
 
-  const mine = turn.player === players.me;
   return (
-    <section className={`last last--${mine ? "you" : "bot"}`} aria-label="Son hamle" key={game.log.length}>
+    <section className={`last last--${players.tone(turn.player)}`} aria-label="Son hamle" key={game.log.length}>
       <header className="last__head">
         <h2 className="panel__title">
           Son hamle · <span className="last__who">{players.name(turn.player)}</span>
@@ -105,9 +104,26 @@ export function LastMove({ game, lexicons }: { game: Table; lexicons: Lexicons |
         </>
       ) : (
         <p className="last__quiet">
-          {players.name(turn.player)} {describe(turn)}.
+          {quietText(turn, players.name(turn.player), turn.player === players.me, leavingTable(players))}
         </p>
       )}
     </section>
   );
+}
+
+/** A move without a word, said of the player in the second person, and a skipped turn as one. */
+function quietText(turn: Exclude<Turn, { kind: "play" }>, name: string, mine: boolean, many: boolean): string {
+  if ("forced" in turn && turn.forced) {
+    if (turn.kind === "pass") return mine ? "Sıran atlandı, pas sayıldı." : `${name} sırası atlanınca pas geçmiş sayıldı.`;
+    return mine ? "Sıran iki kez atlandığı için oyundan düştün." : `${name} sırası iki kez atlanınca oyundan düştü.`;
+  }
+  if (!mine) return `${name} ${describe(turn, many)}.`;
+  switch (turn.kind) {
+    case "swap":
+      return `${turn.count} harf değiştirdin.`;
+    case "pass":
+      return "Pas geçtin.";
+    case "resign":
+      return many ? "Oyundan ayrıldın." : "Pes ettin.";
+  }
 }

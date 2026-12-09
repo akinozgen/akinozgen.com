@@ -1,12 +1,13 @@
-import { encode, JOKER, makeRules, newGame, saveGame, SIZE, TILE_SET } from "@harfiyen/engine";
+import { apply, encode, JOKER, makeRules, newGame, saveGame, SIZE, TILE_SET } from "@harfiyen/engine";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 import { App } from "../src/App.tsx";
-import { loadLexicons } from "../src/game/lexicons.ts";
+import { type Lexicons, loadLexicons } from "../src/game/lexicons.ts";
 import { HUMAN } from "../src/game/useGame.ts";
 
+let lexicons: Lexicons;
 beforeAll(async () => {
-  await loadLexicons();
+  lexicons = await loadLexicons();
 });
 
 const CENTRE_ROW = 7 * SIZE;
@@ -147,5 +148,70 @@ describe("the keyboard", () => {
     expect(document.activeElement).toBe(square(container, CENTRE_ROW + 7 + SIZE));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     expect(document.activeElement).toBe(square(container, CENTRE_ROW + 6 + SIZE));
+  });
+});
+
+describe("a table of four", () => {
+  /** A game of the player and three computers, about to stall: the player's pass ends it. */
+  function stalled(): void {
+    const game = newGame("app-four", makeRules("app-four"), TILE_SET, 4);
+    game.scores = [30, 12, 45, 20];
+    game.bag.splice(10);
+    game.idle = 7;
+    localStorage.setItem("harfiyen:game:v1", JSON.stringify({ game: saveGame(game), level: "kolay", view: game.racks[HUMAN] }));
+    localStorage.setItem("harfiyen:seen-rules:v1", "true");
+  }
+
+  it("names all four in the strip, each with a score", async () => {
+    stalled();
+    const { container } = render(<App />);
+    await screen.findAllByText(/Sıra sende/);
+    const strip = container.querySelector(".strip--many")!;
+    expect(strip.getAttribute("aria-label")).toBe("Sen 30, Bilgisayar 1 12, Bilgisayar 2 45, Bilgisayar 3 20");
+    const chips = [...strip.querySelectorAll(".score")];
+    expect(chips.map((chip) => chip.querySelector(".score__short")!.textContent)).toEqual(["Sen", "Bot 1", "Bot 2", "Bot 3"]);
+    expect(chips.map((chip) => chip.querySelector(".score__points")!.textContent)).toEqual(["30", "12", "45", "20"]);
+    expect(chips[0].getAttribute("aria-current")).toBe("true");
+    // No tug of war between four.
+    expect(container.querySelector(".tug")).toBeNull();
+    expect(container.querySelectorAll(".board-score--many .score")).toHaveLength(4);
+  });
+
+  it("ends with everyone in order, and says where the player came", async () => {
+    stalled();
+    render(<App />);
+    await screen.findAllByText(/Sıra sende/);
+    fireEvent.click(screen.getByRole("button", { name: "Pas" }));
+    const sheet = screen.getByRole("dialog", { name: "Bu pas oyunu bitirir" });
+    expect(sheet.textContent).toMatch(/öndekine 15 puan uzaktasın/);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Pas geç ve bitir" }));
+    const banner = await screen.findByRole("status");
+    expect(within(banner).getByText("2. oldun")).toBeTruthy();
+    const rows = within(within(banner).getByRole("list", { name: "Sıralama" })).getAllByRole("listitem");
+    expect(rows.map((row) => row.querySelector(".standings__name")!.textContent)).toEqual([
+      "Bilgisayar 2",
+      "Sen",
+      "Bilgisayar 3",
+      "Bilgisayar 1",
+    ]);
+    expect(rows.map((row) => row.querySelector(".standings__place")!.textContent)).toEqual(["1.", "2.", "3.", "4."]);
+  });
+
+  it("says who won when the player gives up", async () => {
+    const game = newGame("app-four-resign", makeRules("app-four-resign"), TILE_SET, 4);
+    game.scores = [30, 12, 45, 20];
+    const done = apply(game, { kind: "resign", final: true }, lexicons.full);
+    if (!done.ok) throw new Error("resign refused");
+    localStorage.setItem("harfiyen:game:v1", JSON.stringify({ game: saveGame(done.game), level: "kolay", view: [] }));
+    localStorage.setItem("harfiyen:seen-rules:v1", "true");
+    render(<App />);
+    const banner = await screen.findByRole("status");
+    expect(within(banner).getByText("Bilgisayar 2 kazandı")).toBeTruthy();
+    expect(within(banner).getByText("Pes ettin.")).toBeTruthy();
+    const places = within(banner).getAllByRole("listitem").map((row) => row.querySelector(".standings__place")!.textContent);
+    // Who gave up keeps their place, the last, with a word that they gave up: against the computer nobody "leaves".
+    expect(places).toEqual(["1.", "2.", "3.", "4."]);
+    expect(within(banner).getByText("pes etti")).toBeTruthy();
+    expect(within(banner).queryByText("ayrıldı")).toBeNull();
   });
 });

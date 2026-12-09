@@ -171,6 +171,39 @@ describe("the account's record", () => {
     expect(within(card).getAllByRole("listitem")).toHaveLength(7);
   });
 
+  it("a game of three or four: everyone else at the table, the place, the score against the best of them", async () => {
+    const table = [
+      { name: HOST, score: 240, place: 1 },
+      { name: "Sakin Köpek #0007", score: 200, place: 2 },
+      { name: null, score: 120, place: 3 },
+    ];
+    const game = { code: "TABLE3", gameNo: 2, opponent: null, you: 200, them: 240, outcome: "lost", endedAt: Date.now() - HOUR, players: 3, place: 2, table };
+    record("gecmis", () => ({ body: { history: { played: 1, won: 0, lost: 1, drawn: 0, games: [game] } } }));
+    at("#/cevrimici");
+    const card = await screen.findByRole("region", { name: "Geçmişin" });
+    const row = (await within(card).findAllByRole("listitem"))[0];
+    expect(row.textContent).toContain("3 kişi");
+    expect(row.textContent).toContain("Neşeli Kirpi ve Eski oyuncu");
+    expect(row.textContent).toContain("2. oldun");
+    expect(within(row).getByLabelText("Sen 200, en yüksek rakip 240")).toBeTruthy();
+    expect(row.textContent).toContain("Sıralama: 1. Neşeli Kirpi 240 · 2. Sen 200 · 3. Eski oyuncu 120");
+  });
+
+  it("a game of three or four: the player's own seat as the record names it, even tied with another", async () => {
+    const table = [
+      { name: HOST, score: 240, place: 1 },
+      { name: "Sakin Köpek #0007", score: 200, place: 2 },
+      { name: "Uykulu Baykuş #0009", score: 200, place: 2 },
+    ];
+    const game = { code: "TABLE4", gameNo: 1, opponent: null, you: 200, them: 240, outcome: "lost", endedAt: Date.now() - HOUR, players: 3, place: 2, table, seat: 2 };
+    record("gecmis", () => ({ body: { history: { played: 1, won: 0, lost: 1, drawn: 0, games: [game] } } }));
+    at("#/cevrimici");
+    const card = await screen.findByRole("region", { name: "Geçmişin" });
+    const row = (await within(card).findAllByRole("listitem"))[0];
+    expect(row.textContent).toContain("Neşeli Kirpi ve Sakin Köpek");
+    expect(row.textContent).toContain("Sıralama: 1. Neşeli Kirpi 240 · 2. Sakin Köpek 200 · 2. Sen 200");
+  });
+
   it("says so when there's nothing yet", async () => {
     record("gecmis", () => ({ body: { history: { played: 0, won: 0, lost: 0, drawn: 0, games: [] } } }));
     at("#/cevrimici");

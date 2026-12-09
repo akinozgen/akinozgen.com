@@ -2,7 +2,7 @@ import { classicLayout, encode, JOKER, makeRules, newGame, saveGame, SIZE, TILE_
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Lexicons, loadLexicons } from "../src/game/lexicons.ts";
-import { BOT, HUMAN, useGame } from "../src/game/useGame.ts";
+import { BOT, BOT_DELAY, HUMAN, useGame } from "../src/game/useGame.ts";
 
 let lexicons: Lexicons;
 beforeAll(async () => {
@@ -12,9 +12,9 @@ afterEach(() => vi.useRealTimers());
 
 const CENTRE_ROW = 7 * SIZE;
 
-/** Starts the hook on a saved game whose rack holds `rack` ("?" for a joker). */
-function start(rack: string) {
-  const game = newGame("hook-test", makeRules("hook-test"), TILE_SET);
+/** Starts the hook on a saved game of `players` whose rack holds `rack` ("?" for a joker). */
+function start(rack: string, players = 2) {
+  const game = newGame("hook-test", makeRules("hook-test"), TILE_SET, players);
   game.racks[HUMAN] = [...rack].map((char) => (char === "?" ? JOKER : encode(char)![0]));
   localStorage.setItem(
     "harfiyen:game:v1",
@@ -136,5 +136,80 @@ describe("the game hook", () => {
     expect(result.current.game.log[0].player).toBe(BOT);
     act(() => result.current.restart("kolay"));
     expect(result.current.game.first).toBe(HUMAN);
+  });
+});
+
+describe("a table of computers", () => {
+  it("lets three computers move one after another, a beat apart", () => {
+    vi.useFakeTimers();
+    const { result } = start("kalemat", 4);
+    expect(result.current.bots).toBe(3);
+    act(() => {
+      for (let i = 0; i < 5; i++) result.current.place(i, CENTRE_ROW + 5 + i);
+    });
+    act(() => result.current.submit());
+    expect(result.current.game.turn).toBe(1);
+    for (const seat of [1, 2, 3]) {
+      expect(result.current.thinking).toBe(true);
+      act(() => vi.advanceTimersByTime(BOT_DELAY - 1));
+      expect(result.current.game.log).toHaveLength(seat);
+      act(() => vi.advanceTimersByTime(1));
+      expect(result.current.game.log).toHaveLength(seat + 1);
+      expect(result.current.game.log[seat].player).toBe(seat);
+    }
+    expect(result.current.game.turn).toBe(HUMAN);
+    expect(result.current.yourTurn).toBe(true);
+    expect(result.current.thinking).toBe(false);
+  });
+
+  it("ends the whole game when the player resigns, the computers placed by score", () => {
+    vi.useFakeTimers();
+    const { result } = start("kalemat", 4);
+    act(() => result.current.pass());
+    act(() => vi.advanceTimersByTime(BOT_DELAY));
+    act(() => result.current.resign());
+    const over = result.current.game.over!;
+    expect(over.reason).toBe("resign");
+    expect(result.current.game.out).toEqual([true, false, false, false]);
+    expect(over.places?.[HUMAN]).toBe(4);
+    // Nothing more happens once it's over.
+    const moves = result.current.game.log.length;
+    act(() => vi.advanceTimersByTime(BOT_DELAY * 4));
+    expect(result.current.game.log).toHaveLength(moves);
+  });
+
+  it("starts a table of four from the seat after whoever went first, and remembers the count", () => {
+    vi.useFakeTimers();
+    const { result } = start("kalemat");
+    act(() => result.current.restart("orta", "klasik", 3));
+    expect(result.current.bots).toBe(3);
+    expect(result.current.game.racks).toHaveLength(4);
+    expect(result.current.game.first).toBe(1);
+    expect(localStorage.getItem("harfiyen:bots:v1")).toBe("3");
+    act(() => result.current.restart("orta"));
+    expect(result.current.game.racks).toHaveLength(4);
+    expect(result.current.game.first).toBe(2);
+    act(() => result.current.restart("orta", "klasik", 1));
+    expect(result.current.game.racks).toHaveLength(2);
+    // Seat 2 went first last time; at a table of two the seat after it is the computer's.
+    expect(result.current.game.first).toBe(BOT);
+  });
+
+  it("opens a save from before there could be more computers as a game of two", () => {
+    vi.useFakeTimers();
+    localStorage.setItem("harfiyen:bots:v1", "3");
+    // Exactly what older versions wrote: no count, no `first`, no `out`.
+    const game = newGame("old-save", makeRules("old-save"), TILE_SET);
+    const { first: _first, ...old } = JSON.parse(saveGame(game)) as Record<string, unknown>;
+    localStorage.setItem("harfiyen:game:v1", JSON.stringify({ game: JSON.stringify(old), level: "orta", view: game.racks[HUMAN] }));
+    const { result } = renderHook(() => useGame(lexicons));
+    expect(result.current.bots).toBe(1);
+    expect(result.current.level).toBe("orta");
+    expect(result.current.game.log).toHaveLength(0);
+    expect(result.current.game.turn).toBe(HUMAN);
+    expect(result.current.table.out).toBeUndefined();
+    act(() => result.current.pass());
+    act(() => vi.advanceTimersByTime(BOT_DELAY));
+    expect(result.current.game.log.map((turn) => turn.player)).toEqual([HUMAN, BOT]);
   });
 });

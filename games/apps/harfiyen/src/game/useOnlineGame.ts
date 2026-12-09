@@ -7,6 +7,8 @@ import {
   type Refusal,
   type RoomInfo,
   type RoomMessage,
+  SKIP_AFTER,
+  skipVotes,
   type Table,
   tableFromJson,
   TILE_SET,
@@ -31,12 +33,12 @@ const WAITING_RULES = { ...makeRules("bekleme", "klasik"), star: -1 };
 const FULL_BAG = TILE_SET.counts.reduce((sum, n) => sum + n, 0) + TILE_SET.jokers;
 
 /** The table before a game: an empty board, nobody's turn, nothing on the rack. */
-export function emptyTable(seat: number): Table {
+export function emptyTable(seat: number, players = 2): Table {
   return {
     id: "bekleme",
     rules: WAITING_RULES,
     board: emptyBoard(),
-    scores: [0, 0],
+    scores: Array.from({ length: Math.max(2, players) }, () => 0),
     turn: -1,
     first: 0,
     log: [],
@@ -46,6 +48,16 @@ export function emptyTable(seat: number): Table {
     rack: [],
     bagCount: FULL_BAG,
   };
+}
+
+/**
+ * The seat shown to a browser without one while a room waits: the one it
+ * would take, the first free.
+ */
+export function waitingSeat(room: RoomInfo | null): number {
+  const free = room?.seats.indexOf(null) ?? -1;
+  if (free !== -1) return free;
+  return room?.host === null || room?.host === undefined ? 0 : room.seats.length === 2 ? 1 - room.host : 0;
 }
 
 /** The rack order the player chose in each room, so a reload keeps it. */
@@ -69,6 +81,26 @@ export function forgetRack(code: string): void {
   if (!all || !(code in all)) return;
   delete all[code];
   writeJson(RACKS_KEY, all);
+}
+
+/** Rooms this browser has had a seat in, the latest last: one it has lost since was left out of a rematch. */
+const SEATED_KEY = "harfiyen:seated:v1";
+const KEEP_SEATED = 50;
+
+function seatedRooms(): string[] {
+  const codes = readJson<unknown>(SEATED_KEY);
+  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === "string") : [];
+}
+
+function rememberSeat(code: string): void {
+  const codes = seatedRooms();
+  if (codes[codes.length - 1] === code) return;
+  writeJson(SEATED_KEY, [...codes.filter((c) => c !== code), code].slice(-KEEP_SEATED));
+}
+
+/** This browser has had a seat in room `code` (as far as it remembers): a reload doesn't forget it. */
+export function wasSeated(code: string): boolean {
+  return seatedRooms().includes(code);
 }
 
 const CHAT_SEEN_KEY = "harfiyen:chat-seen:v1";
@@ -144,15 +176,44 @@ export interface Nudge {
   from: number;
 }
 
+/** The vote to skip the turn of a player who hasn't moved for a day: games of three or four. */
+export interface SkipVote {
+  /** The seat whose turn it is. */
+  seat: number;
+  /** A vote is possible in this game: three or more are still in. */
+  open: boolean;
+  /** When the day is up, ms since the epoch, as this browser reckons it. */
+  after: number;
+  /** Votes cast so far, and how many it takes. */
+  votes: number;
+  needed: number;
+  /** This player has voted. */
+  voted: boolean;
+  /** Turns of this seat's already skipped in a row: one more drops it from the game. */
+  strikes: number;
+}
+
 export interface OnlineGame extends PlayApi {
   room: RoomInfo | null;
   /** A game has been dealt to this player: `table` is theirs, not the empty one. */
   dealt: boolean;
+  /** This player has left the game (or been dropped from it) and watches the rest. */
+  out: boolean;
   connection: Connection;
   error: ErrorCode | null;
   join: () => void;
+  /** Gives up a seat in a room still waiting (not the host's). */
+  leave: () => void;
+  /** Begins a waiting room with whoever is in it, or a rematch of three or four with whoever asked. */
+  start: () => void;
   rematch: () => void;
   cancel: () => void;
+  /** The vote to skip the current turn, in a game of three or four while it's someone else's; null otherwise. */
+  skip: SkipVote | null;
+  /** Votes to skip the current turn. */
+  voteSkip: () => void;
+  /** The last skip vote the server turned down: how long until one may go (ms; 0: not in this game, or not now). `id` tells one from the next. */
+  skipRefused: { id: number; wait: number } | null;
   /** Nudges this player has left this game. */
   nudgesLeft: number;
   /** When the next nudge may go (ms since the epoch); 0 for now. */
@@ -189,6 +250,9 @@ export function useOnlineGame(
   /** The turn count an action was sent at, until the server answers it. */
   const [pending, setPending] = useState<number | null>(null);
   const [nudgeAfter, setNudgeAfter] = useState(0);
+  /** A skip vote the server turned down as too soon: for which turn, and when it may go, as this browser reckons it. */
+  const [skipAfter, setSkipAfter] = useState<{ turn: string; at: number } | null>(null);
+  const [skipRefused, setSkipRefused] = useState<{ id: number; wait: number } | null>(null);
   const [nudged, setNudged] = useState<Nudge | null>(null);
   const [lines, setLines] = useState<ChatLine[]>([]);
   const [muted, setMuted] = useState(false);
@@ -197,6 +261,8 @@ export function useOnlineGame(
   const [seenId, setSeenId] = useState(() => seenIn(code));
   const seenRef = useRef(seenId);
   const link = useRef<Link | null>(null);
+  /** The turn on the table now, to tie a skip refusal to it. */
+  const turnKey = useRef("");
   const WebSocketImpl = options.WebSocket;
   const name = options.name;
 
@@ -253,6 +319,7 @@ export function useOnlineGame(
             seat = message.room.you;
             seated = seat !== null;
             if (seated) {
+              rememberSeat(code);
               rememberGame(code, summaryOf(message.room, next));
               if (!told) {
                 told = true;
@@ -271,12 +338,20 @@ export function useOnlineGame(
           case "nudgeRefused":
             setNudgeAfter(message.wait > 0 ? Date.now() + message.wait : 0);
             break;
-          // The whole chat, on each connection and after muting: it replaces what's here, quietly.
+          // Too soon by the server's clock: its count wins over this browser's. (0: not in this game, or not now.)
+          case "skipRefused":
+            setSkipAfter(message.wait > 0 ? { turn: turnKey.current, at: Date.now() + message.wait } : null);
+            setSkipRefused({ id: Date.now(), wait: message.wait });
+            break;
+          // The whole chat, on each connection, after muting and when a rematch seats everyone anew: it
+          // replaces what's here, quietly. Its seats are the room's as of now; the unread count and who
+          // wrote what are read against the latest `room.you`, never a seat kept from before.
           case "chat":
             known.clear();
             for (const line of message.lines) known.add(line.id);
             setLines(tidyLines(message.lines));
             setMuted(message.muted);
+            setHeard(null);
             break;
           // One new line: the player's own coming back (from this tab or another), or the other's, which pops.
           case "said": {
@@ -319,10 +394,14 @@ export function useOnlineGame(
     };
   }, [code, WebSocketImpl, name]);
 
-  const seat = room?.you ?? (room?.host === null || room?.host === undefined ? 0 : 1 - room.host);
-  const shown = useMemo(() => table ?? emptyTable(seat), [table, seat]);
-  const playing = room?.phase === "playing" && table !== null && !table.over;
+  // The seat is read from each state, never kept: a rematch of three or four seats everyone afresh.
+  const seats = room?.seats.length ?? 2;
+  const seat = room?.you ?? waitingSeat(room);
+  const shown = useMemo(() => table ?? emptyTable(seat, seats), [table, seat, seats]);
+  const out = table?.out?.[table.seat] === true;
+  const playing = room?.phase === "playing" && table !== null && !table.over && !out;
   const yourTurn = playing && table.turn === table.seat;
+  turnKey.current = table ? `${table.id}:${table.log.length}` : "";
   const hand = useHand(shown.rack, shown.board, shown.rules, lexicons?.full ?? null, playing);
 
   // The rack keeps the order the player gave it, across reloads too.
@@ -389,6 +468,17 @@ export function useOnlineGame(
     link.current?.send({ t: "join" });
   }, []);
 
+  const leave = useCallback(() => {
+    if (link.current?.send({ t: "leave" })) {
+      forgetGame(code);
+      forgetRack(code);
+    }
+  }, [code]);
+
+  const start = useCallback(() => {
+    link.current?.send({ t: "start" });
+  }, []);
+
   const rematch = useCallback(() => {
     link.current?.send({ t: "rematch" });
   }, []);
@@ -402,6 +492,26 @@ export function useOnlineGame(
 
   const nudgesLeft = room && room.you !== null ? (room.nudges?.[room.you] ?? 0) : 0;
   const theirTurn = playing && table.turn !== table.seat;
+
+  const skip = useMemo<SkipVote | null>(() => {
+    if (!room || !table?.out || !theirTurn) return null;
+    const active = table.out.flatMap((gone, i) => (gone ? [] : [i]));
+    const refused = skipAfter && skipAfter.turn === `${table.id}:${table.log.length}` ? skipAfter.at : 0;
+    return {
+      seat: table.turn,
+      open: active.length >= 3,
+      after: Math.max(room.updatedAt + SKIP_AFTER, refused),
+      votes: active.filter((i) => i !== table.turn && room.skips?.[i]).length,
+      needed: skipVotes(active.length),
+      voted: room.skips?.[table.seat] === true,
+      strikes: room.skipped?.[table.turn] ?? 0,
+    };
+  }, [room, table, theirTurn, skipAfter]);
+
+  const voteSkip = useCallback(() => {
+    if (!skip || !skip.open || skip.voted || Date.now() < skip.after) return;
+    link.current?.send({ t: "skip" });
+  }, [skip]);
   /** The wait starts when it goes; should the server count otherwise, its refusal says how long. */
   const nudge = useCallback(() => {
     if (!theirTurn || nudgesLeft <= 0 || Date.now() < nudgeAfter) return;
@@ -459,11 +569,17 @@ export function useOnlineGame(
     resign,
     room,
     dealt: table !== null,
+    out,
     connection,
     error,
     join,
+    leave,
+    start,
     rematch,
     cancel,
+    skip,
+    voteSkip,
+    skipRefused,
     nudgesLeft,
     nudgeAfter,
     nudge,

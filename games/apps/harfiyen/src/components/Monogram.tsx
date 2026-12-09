@@ -15,3 +15,14 @@ export function Monogram({ name, size = "md" }: { name: string | null; size?: "s
     </span>
   );
 }
+
+/** Several players' badges, overlapping: the others at a table of three or four. */
+export function MonogramStack({ names, size = "md" }: { names: readonly (string | null)[]; size?: "sm" | "md" }): React.ReactElement {
+  return (
+    <span className={`monograms monograms--${size}`} aria-hidden="true">
+      {names.map((name, i) => (
+        <Monogram key={i} name={name} size="sm" />
+      ))}
+    </span>
+  );
+}

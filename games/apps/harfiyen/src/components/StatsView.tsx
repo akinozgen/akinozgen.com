@@ -81,12 +81,15 @@ export function StatsView({ stats, fresh = false }: { stats: Stats; fresh?: bool
                   const diff = g.you - g.bot;
                   const result = g.result ?? (diff > 0 ? "won" : diff < 0 ? "lost" : "draw");
                   const last = fresh && i === stats.recent.length - 1;
+                  // A game of three or four says where the player came, after the margin to the best of the rest.
+                  const table = g.players && g.place ? ` · ${g.players} kişide ${g.place}.` : "";
+                  const said = result === "won" ? "kazandın" : result === "lost" ? "kaybettin" : "berabere";
                   return (
                     <li
                       key={i}
                       className={`recent__game is-${result}${last ? " is-latest" : ""}`}
-                      title={`${g.you} – ${g.bot} · ${LEVEL_NAME[g.level]}${result === "won" ? " · kazandın" : result === "lost" ? " · kaybettin" : " · berabere"}`}
-                      aria-label={`${g.you} – ${g.bot}, ${LEVEL_NAME[g.level]}, ${result === "won" ? "kazandın" : result === "lost" ? "kaybettin" : "berabere"}`}
+                      title={`${g.you} – ${g.bot} · ${LEVEL_NAME[g.level]}${table} · ${said}`}
+                      aria-label={`${g.you} – ${g.bot}, ${LEVEL_NAME[g.level]}${table ? `, ${table.slice(3)}` : ""}, ${said}`}
                     >
                       <span className="recent__bar" style={{ height: `${Math.max(6, (Math.abs(diff) / widest) * 100)}%` }} />
                     </li>

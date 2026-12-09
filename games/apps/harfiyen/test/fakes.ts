@@ -101,6 +101,7 @@ export function answerApi(method: string, path: string, init?: RequestInit): Res
   const secret = new Headers(init?.headers).get("X-Harfiyen-Secret");
   const answer = handler({
     v: Number(query.get("v")),
+    ...(query.has("n") ? { n: Number(query.get("n")) } : {}),
     ...(query.has("k") ? { codes: query.get("k") ? query.get("k")!.split(",") : [] } : {}),
     ...(secret ? { secret } : {}),
   });
@@ -164,9 +165,9 @@ export function resetAccount(): void {
 /** A rack as letters ("?" a joker). */
 export const rackOf = (letters: string): number[] => [...letters].map((c) => (c === "?" ? JOKER : encode(c)![0]));
 
-/** A table as the server would send it: seat `seat`'s view of a fresh game, with `rack` dealt to it. */
-export function tableFor(seat: number, rack = "kalemat", turn = seat): unknown {
-  const game = newGame("online-test", makeRules("online-test"), TILE_SET, 2, turn);
+/** A table as the server would send it: seat `seat`'s view of a fresh game of `players`, with `rack` dealt to it. */
+export function tableFor(seat: number, rack = "kalemat", turn = seat, players = 2): unknown {
+  const game = newGame("online-test", makeRules("online-test"), TILE_SET, players, turn);
   game.racks[seat] = rackOf(rack);
   return tableToJson(viewOf(game, seat, "K7Q2XM:1"));
 }
@@ -195,6 +196,24 @@ export function roomInfo(changes: Partial<RoomInfo> = {}): RoomInfo {
     updatedAt: 1_000,
     ...changes,
   };
+}
+
+export const THIRD = "Uykucu Baykuş #1203";
+export const FOURTH = "Hızlı Tilki #3390";
+
+/** A room of three or four (`seats` names, this player in seat `you`), playing by default. */
+export function tableRoom(changes: Partial<RoomInfo> = {}, names: readonly (string | null)[] = [GUEST, HOST, THIRD]): RoomInfo {
+  const n = names.length;
+  return roomInfo({
+    seats: names.map((name) => (name ? { name, online: true } : null)),
+    rematch: names.map(() => false),
+    nudges: names.map(() => 5),
+    max: n,
+    out: names.map(() => false),
+    skips: names.map(() => false),
+    skipped: names.map(() => 0),
+    ...changes,
+  });
 }
 
 export function summary(code: string, changes: Partial<Extract<Summary, { gone?: false }>> = {}): Summary {

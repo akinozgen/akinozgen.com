@@ -1,10 +1,10 @@
-import { CENTER, decode, JOKER, type Level, letterIndex, nextIdleEnds, type Problem, type Refusal, SIZE, SWAP_BAG, upper } from "@harfiyen/engine";
+import { activeSeats, CENTER, decode, JOKER, type Level, letterIndex, nextIdleEnds, type Problem, type Refusal, SIZE, SWAP_BAG, upper } from "@harfiyen/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BagView } from "../components/BagView.tsx";
 import { Board, type Preview } from "../components/Board.tsx";
 import { EndSummary, ResultBanner } from "../components/End.tsx";
 import { LastMove } from "../components/LastMove.tsx";
-import { type Players, PlayersProvider } from "../components/players.tsx";
+import { leavingTable, type Players, PlayersProvider } from "../components/players.tsx";
 import { Rack } from "../components/Rack.tsx";
 import { ScoreChart } from "../components/ScoreChart.tsx";
 import { describe, MoveLog, Scoreboard } from "../components/Scores.tsx";
@@ -40,6 +40,8 @@ export function problemText(problem: Refusal): string {
       return "Torbada 7'den az taş var, değiştirilemez.";
     case "turn":
       return "Sıra sende değil.";
+    case "out":
+      return "Oyundan ayrıldın.";
   }
 }
 
@@ -72,6 +74,7 @@ export function GameScreen({
   waitingStatus,
   notice,
   instead,
+  watching = false,
   end,
   actions,
   overExtra,
@@ -93,6 +96,8 @@ export function GameScreen({
   notice?: React.ReactNode;
   /** Stands in for the rack and buttons: an invitation, a seat to take. */
   instead?: React.ReactNode;
+  /** `instead` is said to a player who has left a game that goes on: under the board, which stays in full view. */
+  watching?: boolean;
   /** The end-of-game banner's two buttons. */
   end: { againLabel: string; againDisabled?: boolean; onAgain: () => void; newLabel: string; onNew: () => void };
   /** The panel's buttons during a game. */
@@ -116,7 +121,7 @@ export function GameScreen({
     if (lastTurn?.kind === "play") [...lastTurn.placements].sort((a, b) => a.square - b.square).forEach((p, i) => order.set(p.square, i));
     return order;
   }, [lastTurn]);
-  const freshBy = lastTurn ? (lastTurn.player === players.me ? "you" : "bot") : null;
+  const freshBy = lastTurn ? players.tone(lastTurn.player) : null;
 
   const reading = api.reading;
   const invalid = useMemo(() => {
@@ -197,7 +202,7 @@ export function GameScreen({
   }, [zoomed]);
   // The other side's word is brought into view when it lands.
   useEffect(() => {
-    if (zoomed && lastTurn?.player === players.them && lastTurn.kind === "play") centreOn(lastTurn.placements.map((p) => p.square), true);
+    if (zoomed && lastTurn && lastTurn.player !== players.me && lastTurn.kind === "play") centreOn(lastTurn.placements.map((p) => p.square), true);
   }, [lastTurn]);
   const focusSquare = (square: number): void =>
     (document.querySelector(`[data-square="${square}"]`) as HTMLElement | null)?.focus();
@@ -317,17 +322,17 @@ export function GameScreen({
     status = "Şimdi bir kareye dokun.";
   } else if (game.log.length === 0) {
     status = "Sıra sende. İlk kelime ortadaki başlangıç karesinden geçmeli.";
-  } else if (lastTurn?.player === players.them) {
+  } else if (lastTurn && lastTurn.player !== players.me) {
     // What the other side just did, said where a screen reader hears it too.
     status = (
       <span>
-        {players.name(players.them)}{" "}
+        {players.name(lastTurn.player)}{" "}
         {lastTurn.kind === "play" ? (
           <>
             <strong>{describe(lastTurn)}</strong> yazdı, +{lastTurn.score}.
           </>
         ) : (
-          `${describe(lastTurn)}.`
+          `${describe(lastTurn, leavingTable(players))}.`
         )}{" "}
         Sıra sende.
       </span>
@@ -398,7 +403,7 @@ export function GameScreen({
               newLabel={end.newLabel}
             />
           ) : instead ? (
-            <div className="play play--instead">{instead}</div>
+            <div className={`play ${watching ? "play--watch" : "play--instead"}`}>{instead}</div>
           ) : (
             <div className="play">
               <p className={`status status--${tone}`} aria-live="polite">
@@ -542,7 +547,7 @@ export function GameScreen({
           free={api.free}
           values={game.rules.values}
           bag={game.bagCount}
-          ends={nextIdleEnds(game.idle, game.bagCount)}
+          ends={nextIdleEnds(game.idle, game.bagCount, activeSeats(game).length)}
           onSwap={(slots) => {
             api.swap(slots);
             setSheet(null);

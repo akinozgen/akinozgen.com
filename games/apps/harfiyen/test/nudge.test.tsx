@@ -7,7 +7,7 @@ import { playNudge, playTing, setSoundOn, synth, useTingOnTheirMove } from "../s
 import { BOT, HUMAN, useGame } from "../src/game/useGame.ts";
 import { useOnlineGame } from "../src/game/useOnlineGame.ts";
 import { SHAKE_MS } from "../src/screens/OnlineRoom.tsx";
-import { FakeSocket, laterTable, roomInfo, tableFor } from "./fakes.ts";
+import { FakeSocket, laterTable, roomInfo, tableFor, tableRoom } from "./fakes.ts";
 
 let lexicons: Lexicons;
 beforeAll(async () => {
@@ -104,6 +104,27 @@ describe("being nudged", () => {
     expect(app.classList.contains("is-nudged")).toBe(false);
     act(() => vi.advanceTimersByTime(3_500));
     expect(screen.queryByText("Neşeli Kirpi seni dürttü!")).toBeNull();
+  });
+
+  it("at a table, says which of them nudged", () => {
+    window.location.hash = "#/oda/K7Q2XM";
+    render(<App />);
+    const socket = FakeSocket.to("/ws/oda/K7Q2XM")[0];
+    socket.accept();
+    socket.receive({ t: "room", room: tableRoom(), table: tableFor(0, "kalemat", 0, 3) });
+    socket.receive({ t: "nudge", from: 2 });
+    expect(screen.getByText("Uykucu Baykuş seni dürttü!")).toBeTruthy();
+  });
+
+  it("at a table, nudges whoever has the turn: their name is in the line", async () => {
+    window.location.hash = "#/oda/K7Q2XM";
+    render(<App />);
+    const socket = FakeSocket.to("/ws/oda/K7Q2XM")[0];
+    socket.accept();
+    socket.receive({ t: "room", room: tableRoom(), table: tableFor(0, "kalemat", 2, 3) });
+    expect(await screen.findByText("Sıra Uykucu Baykuş'ta. Kapatabilirsin; oyun seni bekler.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Dürt/ }));
+    expect(socket.of("nudge")).toHaveLength(1);
   });
 
   it("with the sound off, still shakes and buzzes but makes no sound", () => {

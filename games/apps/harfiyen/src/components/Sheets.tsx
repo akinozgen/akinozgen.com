@@ -1,7 +1,9 @@
-import { type BoardKind, type Table, JOKER, letterIndex, LETTERS, type Level, nextIdleEnds, upper, VALUES } from "@harfiyen/engine";
+import { activeSeats, type BoardKind, type Table, JOKER, letterIndex, LETTERS, type Level, nextIdleEnds, upper, VALUES } from "@harfiyen/engine";
 import { useState } from "react";
 import { BagView } from "./BagView.tsx";
-import { LEVEL_NAME } from "./Scores.tsx";
+import { MAX_BOTS } from "../game/useGame.ts";
+import { usePlayers } from "./players.tsx";
+import { LEVEL_NAME, leadOf } from "./Scores.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { Tile, tileName } from "./Tile.tsx";
 
@@ -73,7 +75,7 @@ export function SwapSheet({
           <p className="muted">Değiştirmek istediklerine dokun. Torbaya dönerler, yerlerine yenileri gelir; sıran da geçer.</p>
           {ends && (
             <p className="notice">
-              Dikkat: bu, art arda dördüncü pas ya da değiştirme olur. Oyun burada biter, puanlar olduğu gibi kalır.
+              Dikkat: art arda pas ve değiştirme sınırına geldiniz. Bu değiştirmeyle oyun burada biter, puanlar olduğu gibi kalır.
             </p>
           )}
         </>
@@ -103,7 +105,7 @@ export function SwapSheet({
   );
 }
 
-/** The tiles you haven't seen yet: the bag and the computer's rack together. */
+/** The tiles you haven't seen yet: the bag and the other racks together. */
 export function BagSheet({ game, onClose }: { game: Table; onClose: () => void }): React.ReactElement {
   return (
     <Sheet title="Torba" onClose={onClose}>
@@ -134,24 +136,28 @@ function BoardPicture({ kind }: { kind: BoardKind }): React.ReactElement {
 export function NewGameSheet({
   level,
   kind,
+  bots = 1,
   playing,
   onStart,
   onClose,
 }: {
   level: Level;
   kind: BoardKind;
+  /** How many computers to play against. */
+  bots?: number;
   playing: boolean;
-  onStart: (level: Level, kind: BoardKind) => void;
+  onStart: (level: Level, kind: BoardKind, bots: number) => void;
   onClose: () => void;
 }): React.ReactElement {
   const [choice, setChoice] = useState<Level>(level);
   const [board, setBoard] = useState<BoardKind>(kind);
+  const [count, setCount] = useState(bots);
   return (
     <Sheet
       title="Yeni oyun"
       onClose={onClose}
       footer={
-        <button type="button" className="button button--primary" onClick={() => onStart(choice, board)}>
+        <button type="button" className="button button--primary" onClick={() => onStart(choice, board, count)}>
           Başla
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M5 12h14M13 6l6 6-6 6" />
@@ -160,6 +166,28 @@ export function NewGameSheet({
       }
     >
       {playing && <p className="notice newgame__notice">Süren oyun kapanır, istatistiğe sayılmaz.</p>}
+      <h3>Rakip sayısı</h3>
+      <div className="seats-pick" role="radiogroup" aria-label="Rakip sayısı">
+        {Array.from({ length: MAX_BOTS }, (_, i) => i + 1).map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={count === n}
+            aria-label={`${n} rakip`}
+            className={`seats-pick__one${count === n ? " is-on" : ""}`}
+            onClick={() => setCount(n)}
+          >
+            <span className="seats-pick__dots" aria-hidden="true">
+              {Array.from({ length: n + 1 }, (_, k) => (
+                <i key={k} className={`seats-pick__dot seats-pick__dot--${["you", "bot", "third", "fourth"][k]}`} />
+              ))}
+            </span>
+            <strong>{n}</strong>
+            <span>{n === 1 ? "karşılıklı" : `${n + 1} kişilik masa`}</span>
+          </button>
+        ))}
+      </div>
       <h3>Rakip</h3>
       <div className="choices" role="radiogroup" aria-label="Rakip">
         {LEVELS.map((option) => (
@@ -207,7 +235,10 @@ export function NewGameSheet({
           </button>
         ))}
       </div>
-      <p className="muted">Bilgisayar yalnızca gündelik kelimeleri oynar; sen sözlükteki her kelimeyi oynayabilirsin.</p>
+      <p className="muted">
+        {count > 1 ? "Bilgisayarların hepsi aynı düzeyde oynar ve yalnızca gündelik kelimeleri bilir" : "Bilgisayar yalnızca gündelik kelimeleri oynar"};
+        sen sözlükteki her kelimeyi oynayabilirsin.
+      </p>
     </Sheet>
   );
 }
@@ -264,7 +295,7 @@ export function HowToPlay({ onClose }: { onClose: () => void }): React.ReactElem
     >
       <p className="rules__lead">
         Elindeki yedi harfle tahtaya kelime kur, tahtadakilere bağla. Torba bitip biri elini bitirince oyun biter; puanı çok olan
-        kazanır.
+        kazanır. İki, üç ya da dört kişi oynanır; sıra masada dönerek ilerler.
       </p>
       <Demo />
       <h3>Harf koymak</h3>
@@ -296,9 +327,9 @@ export function HowToPlay({ onClose }: { onClose: () => void }): React.ReactElem
       <p>Torbada iki joker (?) var: istediğin harf olur ama puanı sıfırdır.</p>
       <h3>Sıkışınca</h3>
       <p>
-        Harflerini torbadakilerle değiştirebilir ya da pas geçebilirsin; ikisi de sıranı harcar. Torbada 20'den az taş varken art
-        arda dört pas ya da değiştirme olursa oyun olduğu gibi biter. Biri elini bitirince, rakibin elinde kalan harflerin puanı
-        ondan düşülüp bitirene eklenir.
+        Harflerini torbadakilerle değiştirebilir ya da pas geçebilirsin; ikisi de sıranı harcar. Torbada 20'den az taş varken
+        herkes art arda iki tur pas geçer ya da harf değiştirirse (iki kişide dört hamle) oyun olduğu gibi biter. Biri elini
+        bitirince, öbürlerinin elinde kalan harflerin puanı onlardan düşülüp bitirene eklenir.
       </p>
       <h3>Klavyeyle</h3>
       <p className="muted">
@@ -319,9 +350,11 @@ export function PassSheet({
   onPass: () => void;
   onClose: () => void;
 }): React.ReactElement {
+  const players = usePlayers();
+  const many = players.others.length > 1;
   const idle = game.idle + 1;
-  const ends = nextIdleEnds(game.idle, game.bagCount);
-  const lead = game.scores[game.seat] - game.scores[1 - game.seat];
+  const ends = nextIdleEnds(game.idle, game.bagCount, activeSeats(game).length);
+  const lead = leadOf(game.scores, game.seat);
   return (
     <Sheet
       title={ends ? "Bu pas oyunu bitirir" : "Pas geçilsin mi?"}
@@ -340,10 +373,22 @@ export function PassSheet({
       {ends ? (
         <p>
           Art arda {idle}. pas ya da değiştirme olur; oyun burada biter ve puanlar olduğu gibi kalır.{" "}
-          {lead > 0 ? `Şu an ${lead} puan öndesin.` : lead < 0 ? `Şu an ${-lead} puan geridesin.` : "Şu an berabersiniz."}
+          {many
+            ? lead > 0
+              ? `Şu an ${lead} puan öndesin.`
+              : lead < 0
+                ? `Şu an öndekine ${-lead} puan uzaktasın.`
+                : "Şu an öndekiyle berabersin."
+            : lead > 0
+              ? `Şu an ${lead} puan öndesin.`
+              : lead < 0
+                ? `Şu an ${-lead} puan geridesin.`
+                : "Şu an berabersiniz."}
         </p>
       ) : (
-        <p>Sıra bilgisayara geçer, bu tur puan almazsın.</p>
+        <p>
+          {many ? "Sıra sonraki oyuncuya geçer" : players.bot ? "Sıra bilgisayara geçer" : "Sıra rakibine geçer"}, bu tur puan almazsın.
+        </p>
       )}
     </Sheet>
   );

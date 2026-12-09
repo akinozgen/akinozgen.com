@@ -114,6 +114,14 @@ describe("notices", () => {
     expect(pushMessage()).toEqual({ t: "push", sub: null });
   });
 
+  it("for an invitation, says who it waits for: a friend, or whoever comes to a table", async () => {
+    const { unmount } = render(<PushOffer invite compact />);
+    expect(await screen.findByText("Arkadaşın katılınca haber verelim mi?")).toBeTruthy();
+    unmount();
+    render(<PushOffer invite table compact />);
+    expect(await screen.findByText("Masaya biri katılınca haber verelim mi?")).toBeTruthy();
+  });
+
   it("offers notices with a tap, and remembers 'not now'", async () => {
     const { unmount } = render(<PushOffer />);
     expect(await screen.findByText("Sıra sana gelince haber verelim mi?")).toBeTruthy();

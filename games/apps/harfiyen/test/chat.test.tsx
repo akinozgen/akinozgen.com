@@ -7,7 +7,7 @@ import { type Lexicons, loadLexicons } from "../src/game/lexicons.ts";
 import { setSoundOn, synth } from "../src/game/sound.ts";
 import { useOnlineGame } from "../src/game/useOnlineGame.ts";
 import { CHAT_TOAST_MS } from "../src/screens/OnlineRoom.tsx";
-import { FakeSocket, GUEST, roomInfo, tableFor } from "./fakes.ts";
+import { FakeSocket, GUEST, HOST, roomInfo, tableFor, tableRoom, THIRD } from "./fakes.ts";
 
 let lexicons: Lexicons;
 beforeAll(async () => {
@@ -334,6 +334,76 @@ describe("the chat on screen", () => {
       { t: "mute", on: true },
       { t: "mute", on: false },
     ]);
+  });
+
+  it("at a table of three: who is there in the header, each writer's name and colour on their lines, everyone's hidden at once", () => {
+    window.location.hash = "#/oda/K7Q2XM";
+    render(<App />);
+    const socket = FakeSocket.to("/ws/oda/K7Q2XM").at(-1)!;
+    socket.accept();
+    const seats = [
+      { name: GUEST, online: true },
+      { name: HOST, online: true },
+      { name: THIRD, online: false },
+    ];
+    socket.receive({ t: "room", room: tableRoom({ seats }), table: tableFor(0, "kalemat", 0, 3) });
+    socket.receive({ t: "chat", lines: [line(1, 1, "Merhaba!"), line(2, 1, "Nasılsınız?"), line(3, 2, "Selam"), line(4, 0, "İyiyiz")], muted: false });
+    openChat();
+    const head = drawer()!.querySelector("header")!;
+    expect(head.textContent).toContain("Neşeli Kirpi, burada");
+    expect(head.textContent).toContain("Uykucu Baykuş, şu an burada değil");
+    const rows = [...document.querySelectorAll(".chat__line")];
+    // A run of lines says its writer once.
+    expect(rows.map((row) => row.querySelector(".chat__from")?.textContent ?? null)).toEqual(["Neşeli Kirpi: ", null, "Uykucu Baykuş: ", null]);
+    expect(rows[0].classList.contains("chat__line--bot")).toBe(true);
+    expect(rows[2].classList.contains("chat__line--third")).toBe(true);
+    expect(rows[1].textContent).toContain("Neşeli Kirpi: ");
+    const toggle = within(drawer()!).getByRole("switch", { name: "Diğerlerinin mesajlarını gizle" });
+    fireEvent.click(toggle);
+    expect(socket.of("mute")).toEqual([{ t: "mute", on: true }]);
+    socket.receive({ t: "chat", lines: [line(4, 0, "İyiyiz")], muted: true });
+    expect(screen.getByText("Diğerlerinin mesajları gizli; bundan haberleri olmaz.")).toBeTruthy();
+  });
+
+  it("a rematch that seats everyone anew: the server's whole chat replaces what's here, and who wrote what follows the new seats", () => {
+    window.location.hash = "#/oda/K7Q2XM";
+    render(<App />);
+    const socket = FakeSocket.to("/ws/oda/K7Q2XM").at(-1)!;
+    socket.accept();
+    socket.receive({ t: "room", room: tableRoom(), table: tableFor(0, "kalemat", 0, 3) });
+    socket.receive({ t: "chat", lines: [line(1, 1, "Merhaba!"), line(2, 0, "Selam"), line(3, 2, "İyi oyunlar")], muted: false });
+    expect(chatButton().getAttribute("aria-label")).toBe("Sohbet, 2 okunmamış mesaj");
+    // The new game: this player is seat 2 now, the host seat 0, the third seat 1; the chat comes again in the new order.
+    const seats = [
+      { name: HOST, online: true },
+      { name: THIRD, online: true },
+      { name: GUEST, online: true },
+    ];
+    const again = { ...(tableFor(2, "elmalar", 0, 3) as object), id: "K7Q2XM:2" };
+    socket.receive({ t: "room", room: tableRoom({ you: 2, gameNo: 2, seats }), table: again });
+    socket.receive({ t: "chat", lines: [line(1, 0, "Merhaba!"), line(2, 2, "Selam"), line(3, 1, "İyi oyunlar")], muted: false });
+    // Still the same two unread: the player's own line isn't counted, whatever its seat.
+    expect(chatButton().getAttribute("aria-label")).toBe("Sohbet, 2 okunmamış mesaj");
+    openChat();
+    const rows = [...document.querySelectorAll(".chat__line")];
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelector(".chat__from")?.textContent).toBe("Neşeli Kirpi: ");
+    expect(rows[1].classList.contains("chat__line--you")).toBe(true);
+    expect(rows[2].querySelector(".chat__from")?.textContent).toBe("Uykucu Baykuş: ");
+    // Colours go round from the player's new seat: the host is next after seat 2.
+    expect(rows[0].classList.contains("chat__line--bot")).toBe(true);
+    expect(rows[2].classList.contains("chat__line--third")).toBe(true);
+  });
+
+  it("at a table, a word at the top says which of them wrote", () => {
+    window.location.hash = "#/oda/K7Q2XM";
+    render(<App />);
+    const socket = FakeSocket.to("/ws/oda/K7Q2XM").at(-1)!;
+    socket.accept();
+    socket.receive({ t: "room", room: tableRoom(), table: tableFor(0, "kalemat", 0, 3) });
+    socket.receive({ t: "chat", lines: [], muted: false });
+    socket.receive({ t: "said", line: line(1, 2, "Hadi!") });
+    expect(screen.getByRole("status", { name: "" }).textContent).toContain("Uykucu Baykuş: Hadi!");
   });
 
   it("keeps its keys to itself: Escape there doesn't take the board's tiles back", () => {

@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { type Lexicons, loadLexicons } from "../src/game/lexicons.ts";
 import { page } from "../src/game/socket.ts";
 import { useOnlineGame } from "../src/game/useOnlineGame.ts";
-import { FakeSocket, laterTable, rackOf, roomInfo, tableFor } from "./fakes.ts";
+import { FakeSocket, GUEST, HOST, laterTable, rackOf, roomInfo, tableFor, tableRoom, THIRD } from "./fakes.ts";
 
 let lexicons: Lexicons;
 beforeAll(async () => {
@@ -210,5 +210,84 @@ describe("an online game", () => {
     const { socket } = start();
     socket.receive({ t: "room", room: roomInfo({ phase: "waiting", you: null, host: 1 }), table: null });
     expect(socket.of("push")).toHaveLength(0);
+  });
+});
+
+describe("a game of three or four", () => {
+  it("begins and leaves a waiting room as they are", () => {
+    const { result, socket } = start();
+    socket.receive({ t: "room", room: tableRoom({ phase: "waiting", you: 2, host: 0 }, [HOST, null, GUEST]), table: null });
+    expect(result.current.table.scores).toEqual([0, 0, 0]);
+    act(() => result.current.start());
+    act(() => result.current.leave());
+    expect(socket.sent.slice(1)).toEqual([{ t: "start" }, { t: "leave" }]);
+  });
+
+  it("a visitor is shown the first free seat", () => {
+    const { result, socket } = start();
+    socket.receive({ t: "room", room: tableRoom({ phase: "waiting", you: null, host: 1 }, [null, HOST, THIRD, null]), table: null });
+    expect(result.current.table.seat).toBe(0);
+    expect(result.current.table.scores).toHaveLength(4);
+  });
+
+  it("offers the vote to skip once the turn has sat a day, counts the votes, and sends one", () => {
+    const { result, socket } = start();
+    const day = 24 * 60 * 60_000;
+    socket.receive({ t: "room", room: tableRoom({ updatedAt: Date.now() - day + 60_000 }), table: tableFor(0, "kalemat", 1, 3) });
+    expect(result.current.skip).toMatchObject({ seat: 1, open: true, votes: 0, needed: 2, voted: false, strikes: 0 });
+    // Not yet a day: nothing goes.
+    act(() => result.current.voteSkip());
+    expect(socket.of("skip")).toHaveLength(0);
+    socket.receive({
+      t: "room",
+      room: tableRoom({ updatedAt: Date.now() - day - 1, skips: [false, false, true], skipped: [0, 1, 0] }),
+      table: tableFor(0, "kalemat", 1, 3),
+    });
+    expect(result.current.skip).toMatchObject({ votes: 1, needed: 2, strikes: 1 });
+    act(() => result.current.voteSkip());
+    expect(socket.of("skip")).toHaveLength(1);
+    // The server's clock says not yet: its count wins.
+    socket.receive({ t: "skipRefused", wait: 90_000 });
+    expect(result.current.skip!.after).toBeGreaterThan(Date.now() + 80_000);
+    act(() => result.current.voteSkip());
+    expect(socket.of("skip")).toHaveLength(1);
+  });
+
+  it("no vote on your own turn, nor with two left in", () => {
+    const { result, socket } = start();
+    socket.receive({ t: "room", room: tableRoom(), table: tableFor(0, "kalemat", 0, 3) });
+    expect(result.current.skip).toBeNull();
+    const two = { ...(tableFor(0, "kalemat", 1, 3) as object), out: [false, false, true] };
+    socket.receive({ t: "room", room: tableRoom({ out: [false, false, true] }), table: two });
+    expect(result.current.skip).toMatchObject({ open: false });
+  });
+
+  it("a player who has left watches: no turn, no moves, no resigning again", () => {
+    const { result, socket } = start();
+    const table = { ...(tableFor(0, "kalemat", 1, 3) as object), out: [true, false, false] };
+    socket.receive({ t: "room", room: tableRoom({ out: [true, false, false] }), table });
+    expect(result.current.out).toBe(true);
+    expect(result.current.yourTurn).toBe(false);
+    expect(result.current.skip).toBeNull();
+    act(() => result.current.resign());
+    act(() => result.current.nudge());
+    expect(socket.of("resign")).toHaveLength(0);
+    expect(socket.of("nudge")).toHaveLength(0);
+  });
+
+  it("takes its seat from every state: a rematch that seats the player elsewhere", () => {
+    const { result, socket } = start();
+    socket.receive({ t: "room", room: tableRoom({ you: 0 }), table: tableFor(0, "kalemat", 0, 3) });
+    expect(result.current.yourTurn).toBe(true);
+    // The rematch: the order is drawn again, and this player is now seat 2, not to move.
+    const again = { ...(tableFor(2, "elmalar", 0, 3) as object), id: "K7Q2XM:2" };
+    socket.receive({ t: "room", room: tableRoom({ you: 2, gameNo: 2 }, [THIRD, HOST, GUEST]), table: again });
+    expect(result.current.table.seat).toBe(2);
+    expect(result.current.yourTurn).toBe(false);
+    // Its own chat lines are told by the new seat.
+    socket.receive({ t: "said", line: { id: 1, from: 2, text: "selam", at: 1 } });
+    expect(result.current.chat.heard).toBeNull();
+    socket.receive({ t: "said", line: { id: 2, from: 0, text: "hoş geldin", at: 2 } });
+    expect(result.current.chat.heard?.from).toBe(0);
   });
 });
