@@ -60,9 +60,11 @@ export function EndCard({
         total,
         {
           title: `#${number} · ${when}${hardAll ? ` · ${t("hardTag")}` : ""}`,
+          score: t("outOf", { n: ROUNDS * 100 }),
+          lie: t("storyLie"),
           line: t("storyLine", { target: name(pick.target), n: ratioText(pick.ratio, language), unit: name(pick.unit) }),
           mapSaid: t("storyMap", { n: ratioText(pick.apparent, language) }),
-          score: t("outOf", { n: ROUNDS * 100 }),
+          cta: `${t("storyTry")} · akinozgen.com/games/sizele`,
         },
         { unit: name(pick.unit), target: name(pick.target) },
       );
@@ -99,7 +101,7 @@ export function EndCard({
         {results.map((result, i) => (
           <li key={i} className={`end__round end__round--${band(result.score)}`}>
             <span className="end__pair">
-              {name(result.target)} <span className="end__vs">/</span> {name(result.unit)}
+              {name(result.target)} <span className="end__vs">·</span> {name(result.unit)}
             </span>
             <span className="end__nums">
               ×{format(result.guess)} <span className="end__arrow">→</span> ×{format(result.ratio)}

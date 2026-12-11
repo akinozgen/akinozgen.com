@@ -22,6 +22,8 @@ afterAll(() => vi.useRealTimers());
 const pairs = await dailyRounds(TEST_SEED, numberFor(DAY));
 /** Each round's truth, as the slider would send it. */
 const truth = pairs.map((pair) => Number(short(pair.ratio)));
+/** The same truths as the page asks them: how many of the smaller fit in the bigger. */
+const asked = pairs.map((pair) => (pair.ratio < 1 ? 1 / pair.ratio : pair.ratio));
 
 let server: FakeAccount;
 
@@ -39,7 +41,8 @@ describe("signed in", () => {
     server.plays.set(`d:${DAY}`, { moves: { g: truth.slice(0, 2) }, result: null, startedAt: 1, finishedAt: null });
     const { result } = renderHook(() => useSizele("daily"));
     await waitFor(() => expect(result.current.results).toHaveLength(2));
-    expect(result.current.rounds.map((round) => round.unit.id)).toEqual(pairs.slice(0, 3).map((pair) => pair.unit));
+    // Each round is asked with the bigger country as the target.
+    expect(result.current.rounds.map((round) => round.target.id)).toEqual(pairs.slice(0, 3).map((pair) => (pair.ratio < 1 ? pair.unit : pair.target)));
     expect(result.current.showing).toBe(2);
     expect(result.current.over).toBe(false);
     // Taken up, it claims no hard mode: that is the other device's to say.
@@ -59,15 +62,20 @@ describe("signed in", () => {
   });
 
   it("keeps each guess, and the server's total once the game is over", async () => {
+    // The day deals both ways round, so turning is put to the test.
+    expect(pairs.some((pair) => pair.ratio < 1) && pairs.some((pair) => pair.ratio > 1)).toBe(true);
     const { result } = renderHook(() => useSizele("daily"));
     for (let round = 0; round < ROUNDS; round++) {
       await waitFor(() => expect(result.current.current).not.toBeNull());
       await waitFor(() => expect(result.current.pending).toBe(false));
-      act(() => result.current.guess(truth[round]));
+      act(() => result.current.guess(asked[round]));
       await waitFor(() => expect(result.current.results).toHaveLength(round + 1));
       act(() => result.current.advance());
     }
     await waitFor(() => expect(server.plays.get(`d:${DAY}`)?.result).toEqual({ total: 500, greats: 5 }));
+    // The server got its own way round; the page tells every answer as one or more.
+    expect(server.plays.get(`d:${DAY}`)?.moves).toEqual({ g: truth });
+    expect(result.current.results.every((told) => told.ratio > 1 && told.guess > 1)).toBe(true);
     await waitFor(() => expect(result.current.stats).toMatchObject({ played: 1, points: 500 }));
   });
 
@@ -97,7 +105,7 @@ describe("signed out", () => {
     for (let round = 0; round < ROUNDS; round++) {
       await waitFor(() => expect(result.current.current).not.toBeNull());
       await waitFor(() => expect(result.current.pending).toBe(false));
-      act(() => result.current.guess(truth[round]));
+      act(() => result.current.guess(asked[round]));
       await waitFor(() => expect(result.current.results).toHaveLength(round + 1));
       act(() => result.current.advance());
     }

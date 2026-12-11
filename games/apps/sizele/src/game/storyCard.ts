@@ -2,9 +2,10 @@ import { band, ROUNDS, type Result, type RoundInfo } from "@sizele/data/client";
 import { besides, carry, loadOutline, project, unwrap } from "./mercator.ts";
 
 /**
- * A picture of the day for a story: the round where the map lied the most,
- * its two countries side by side at their true sizes, and the score. Drawn
- * on a canvas in the browser; nothing leaves the page unless shared.
+ * A picture of the day for a story: the score first, a square per round with
+ * its points, then the round where the map lied the most, its two countries
+ * side by side at their true sizes, said in one plain sentence. Drawn on a
+ * canvas in the browser; nothing leaves the page unless shared.
  */
 
 const W = 1080;
@@ -26,10 +27,18 @@ const COLOURS = {
 };
 
 interface Words {
+  /** The day and date. */
   title: string;
-  line: string;
-  mapSaid: string;
+  /** "out of 500". */
   score: string;
+  /** Over the map: what it shows. */
+  lie: string;
+  /** The round in a sentence: how many of the small one really fit in the big one. */
+  line: string;
+  /** And how many the map makes it look. */
+  mapSaid: string;
+  /** The invitation, with the address. */
+  cta: string;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -77,7 +86,7 @@ export async function storyCard(
   const font = (weight: number, size: number): string => `${weight} ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
   ctx.textBaseline = "alphabetic";
 
-  // Brand, and the address up top, clear of a story's reply bar.
+  // Brand and day up top.
   const brand = ctx.createLinearGradient(90, 0, 520, 0);
   brand.addColorStop(0, "#b294ff");
   brand.addColorStop(0.45, "#7a95ff");
@@ -87,13 +96,43 @@ export async function storyCard(
   ctx.fillText("sizele", 90, 190);
   ctx.fillStyle = COLOURS.soft;
   ctx.font = font(650, 40);
-  ctx.fillText(`${words.title} · akinozgen.com/games/sizele`, 94, 252);
+  ctx.fillText(words.title, 94, 252);
+
+  // The score, the day's result, first.
+  ctx.fillStyle = COLOURS.ink;
+  ctx.font = font(900, 190);
+  ctx.fillText(`${total}`, 84, 480);
+  const scoreWidth = ctx.measureText(`${total}`).width;
+  ctx.fillStyle = COLOURS.soft;
+  ctx.font = font(700, 52);
+  ctx.fillText(words.score, 112 + scoreWidth, 480);
+
+  // A square per round, its points written in it.
+  const size = 168;
+  const gap = (W - 168 - size * ROUNDS) / (ROUNDS - 1);
+  for (let i = 0; i < ROUNDS; i++) {
+    const x = 84 + i * (size + gap);
+    roundRect(ctx, x, 530, size, 132, 26);
+    ctx.fillStyle = results[i] ? COLOURS[band(results[i].score)] : "rgba(255,255,255,0.1)";
+    ctx.fill();
+    if (!results[i]) continue;
+    ctx.fillStyle = COLOURS.skyFar;
+    ctx.font = font(850, 60);
+    ctx.textAlign = "center";
+    ctx.fillText(`${results[i].score}`, x + size / 2, 530 + 88);
+    ctx.textAlign = "left";
+  }
+
+  // What the map shows: the round it lied about most.
+  ctx.fillStyle = COLOURS.soft;
+  ctx.font = font(750, 46);
+  ctx.fillText(words.lie, 90, 790);
 
   // The map panel.
   const mx = 60;
-  const my = 300;
+  const my = 830;
   const mw = W - 120;
-  const mh = 860;
+  const mh = 600;
   ctx.save();
   roundRect(ctx, mx, my, mw, mh, 48);
   ctx.fillStyle = COLOURS.sea;
@@ -215,27 +254,18 @@ export async function storyCard(
   }
   ctx.restore();
 
-  // The line under the map.
+  // The round in a sentence under the map, and how the map made it look.
   ctx.fillStyle = COLOURS.ink;
-  ctx.font = font(850, 72);
-  const rows = wrap(ctx, words.line, 90, 1270, W - 180, 84);
+  ctx.font = font(850, 64);
+  const rows = wrap(ctx, words.line, 90, 1530, W - 180, 76);
   ctx.fillStyle = COLOURS.target;
-  ctx.font = font(700, 44);
-  ctx.fillText(words.mapSaid, 90, 1270 + rows * 84 + 20);
+  ctx.font = font(700, 46);
+  const said = wrap(ctx, words.mapSaid, 90, 1530 + rows * 76 + 6, W - 180, 56);
 
-  // The score and its squares, above where a story's own buttons sit.
+  // The invitation, clear of a story's reply bar.
   ctx.fillStyle = COLOURS.ink;
-  ctx.font = font(900, 140);
-  ctx.fillText(`${total}`, 90, 1590);
-  const scoreWidth = ctx.measureText(`${total}`).width;
-  ctx.fillStyle = COLOURS.soft;
-  ctx.font = font(700, 52);
-  ctx.fillText(words.score, 112 + scoreWidth, 1590);
-  for (let i = 0; i < ROUNDS; i++) {
-    roundRect(ctx, 90 + i * 104, 1625, 88, 88, 18);
-    ctx.fillStyle = results[i] ? COLOURS[band(results[i].score)] : "rgba(255,255,255,0.1)";
-    ctx.fill();
-  }
+  ctx.font = font(750, 44);
+  ctx.fillText(words.cta, 90, Math.max(1750, 1530 + rows * 76 + said * 56 + 60));
 
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), "image/png"));
 }

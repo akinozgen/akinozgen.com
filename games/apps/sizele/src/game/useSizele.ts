@@ -14,6 +14,7 @@ import {
   STATS_KEY,
   statsFromRecords,
 } from "./records.ts";
+import { asAsked, guessForServer, resultAsAsked } from "./turn.ts";
 
 export { emptyStats, type Stats };
 
@@ -97,6 +98,11 @@ function prune(): void {
   }
 }
 
+/**
+ * The game as the page shows it: every round asked with the bigger country
+ * as the target (see turn.ts). The saved game and the server keep their own
+ * way round.
+ */
 export interface Sizele {
   mode: Mode;
   date: string;
@@ -299,7 +305,8 @@ export function useSizele(mode: Mode = "daily", active = true): Sizele {
       if (inFlight.current || current.guesses.length >= ROUNDS) return;
       if (current.guesses.length !== current.showing) return;
       const hardAll = current.guesses.length === 0 ? hard : (current.hardAll ?? false) && hard;
-      submit({ ...current, guesses: [...current.guesses, Number(short(ratio))], hardAll });
+      const said = guessForServer(ratio, current.rounds[current.guesses.length]);
+      submit({ ...current, guesses: [...current.guesses, Number(short(said))], hardAll });
     },
     [submit, hard],
   );
@@ -369,16 +376,23 @@ export function useSizele(mode: Mode = "daily", active = true): Sizele {
   );
 
   const showing = Math.min(saved.showing, ROUNDS - 1);
+  const told = useMemo(
+    () => ({
+      rounds: saved.rounds.map(asAsked),
+      results: results.map((result, i) => resultAsAsked(result, saved.rounds[i])),
+    }),
+    [saved.rounds, results],
+  );
   return {
     mode,
     date,
     number,
     round: endless ? (saved.round ?? null) : null,
     showing,
-    current: saved.rounds[showing] ?? null,
-    result: results[showing] ?? null,
-    results,
-    rounds: saved.rounds,
+    current: told.rounds[showing] ?? null,
+    result: told.results[showing] ?? null,
+    results: told.results,
+    rounds: told.rounds,
     total: verdict?.total ?? 0,
     over: played && saved.showing >= ROUNDS,
     played,

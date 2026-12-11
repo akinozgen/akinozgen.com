@@ -51,6 +51,10 @@ describe("the page", () => {
     }
     expect(await screen.findByText("Today's score")).toBeTruthy();
     expect(screen.getByText("out of 500")).toBeTruthy();
+    // Every round asked how many of the small country fit in the big one: no answer is a fraction.
+    const told = [...document.querySelectorAll(".end__nums")].map((row) => row.textContent ?? "");
+    expect(told).toHaveLength(5);
+    for (const row of told) expect(row).not.toContain("/");
     expect(screen.getByText("Next game in")).toBeTruthy();
     const record = JSON.parse(localStorage.getItem("sizele:stats:v1")!);
     expect(record).toMatchObject({ played: 1, streak: 1 });
@@ -77,6 +81,6 @@ describe("the page", () => {
     render(<App />);
     fireEvent.change(screen.getByRole("combobox", { name: "Language" }), { target: { value: "tr" } });
     expect(await screen.findByText("Tur 1 / 5")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /kaç .+ eder\?/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /sınırlarına kaç .+ sığar\?/ })).toBeTruthy();
   });
 });

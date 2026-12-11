@@ -1,11 +1,13 @@
-import { band, RATIO_MAX, RATIO_MIN, type Result, type RoundInfo } from "@sizele/data/client";
+import { band, type Result, type RoundInfo } from "@sizele/data/client";
 import { useEffect, useId, useRef, useState } from "react";
-import { nice, ratioText, step } from "../game/ratio.ts";
+import { GUESS_MAX, GUESS_MIN, nice, ratioText, step } from "../game/ratio.ts";
 import { useLocale } from "../i18n/index.tsx";
 import { Confetti } from "./Confetti.tsx";
 
-const LOG_MIN = Math.log(RATIO_MIN);
-const LOG_MAX = Math.log(RATIO_MAX);
+const LOG_MIN = Math.log(GUESS_MIN);
+const LOG_MAX = Math.log(GUESS_MAX);
+/** The scale's middle mark, halfway along the slider. */
+const MIDDLE = Math.round(Math.sqrt(GUESS_MIN * GUESS_MAX));
 /** Slider steps across the whole range. */
 const STEPS = 1000;
 
@@ -81,12 +83,14 @@ export function GuessPanel({
   const { t, name } = useLocale();
   const ratio = useRatio();
   const id = useId();
-  const [value, setValue] = useState(() => draft ?? 1);
+  // A draft left from before rounds were turned could be under one.
+  const start = (): number => Math.max(GUESS_MIN, draft ?? GUESS_MIN);
+  const [value, setValue] = useState(start);
   const sliderRef = useRef<HTMLInputElement>(null);
-  // Each round starts even, one for one, unless a guess was left set; the
-  // keyboard lands on the slider, ready.
+  // Each round starts at one, unless a guess was left set; the keyboard
+  // lands on the slider, ready.
   useEffect(() => {
-    setValue(draft ?? 1);
+    setValue(start());
     if (index > 0) sliderRef.current?.focus({ preventScroll: true });
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
   const choose = (next: number): void => {
@@ -168,9 +172,9 @@ export function GuessPanel({
             </button>
           </div>
           <div className="slider__scale" aria-hidden="true">
-            <span>{ratio(RATIO_MIN)}</span>
-            <span>1</span>
-            <span>{ratio(RATIO_MAX)}</span>
+            <span>{ratio(GUESS_MIN)}</span>
+            <span>{ratio(MIDDLE)}</span>
+            <span>{ratio(GUESS_MAX)}</span>
           </div>
           <button type="submit" className="button button--primary round__go" disabled={pending}>
             {pending ? t("judging") : t("guess")}
