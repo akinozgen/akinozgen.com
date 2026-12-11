@@ -1,4 +1,4 @@
-import { CENTER, Premium, SIZE, type Table } from "@harfiyen/engine";
+import { CENTER, EMPTY, Premium, SIZE, type Table } from "@harfiyen/engine";
 import type { Draft } from "../game/useHand.ts";
 import type { Tone } from "./players.tsx";
 import { Tile, tileName } from "./Tile.tsx";
@@ -133,7 +133,7 @@ export function Board({
             </span>
           );
           label += `: bu tur koyduğun ${tileName(mine.letter, mine.joker, mine.letter >= 0 ? rules.values[mine.letter] : 0)}; geri almak için dokun`;
-        } else if (square === CENTER && game.log.length === 0) {
+        } else if (square === CENTER && letter === EMPTY) {
           content = (
             <svg viewBox="0 0 24 24" className="cell__start" aria-hidden="true">
               <circle cx="12" cy="12" r="8" />

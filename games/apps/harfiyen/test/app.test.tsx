@@ -105,6 +105,22 @@ describe("harfiyen", () => {
     expect(screen.getAllByText(/2 harf değiştirdi/).length).toBeGreaterThan(0);
   });
 
+  it("keeps the start square marked while the board is empty, passes or not", async () => {
+    let game = newGame("app-test", makeRules("app-test"), TILE_SET);
+    for (let i = 0; i < 2; i++) {
+      const outcome = apply(game, { kind: "pass" }, lexicons.full);
+      if (!outcome.ok) throw new Error("pass refused");
+      game = outcome.game;
+    }
+    expect(game.log.length).toBe(2);
+    localStorage.setItem("harfiyen:game:v1", JSON.stringify({ game: saveGame(game), level: "kolay", view: game.racks[HUMAN] }));
+    localStorage.setItem("harfiyen:seen-rules:v1", "true");
+    const { container } = render(<App />);
+    await screen.findAllByText(/Sıra sende/);
+    expect(container.querySelector(".cell__start")).not.toBeNull();
+    expect(square(container, CENTRE_ROW + 7).getAttribute("aria-label")).toContain("başlangıç karesi");
+  });
+
   it("starts a new game on a shuffled board", async () => {
     saved("kalemat");
     render(<App />);
