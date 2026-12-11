@@ -79,6 +79,37 @@ describe("harfiyen", () => {
     expect(within(screen.getByRole("group", { name: "Harflerin" })).getAllByRole("button")).toHaveLength(7);
   });
 
+  it("shows a tile dragged by finger in the square it will land on, and marks a taken one", async () => {
+    saved("kalemat");
+    const { container } = render(<App />);
+    await screen.findAllByText(/Sıra sende/);
+    const target = square(container, CENTRE_ROW + 7);
+    const drag = (index: number): void => {
+      fireEvent.pointerDown(rackTile(index), { button: 0, pointerType: "touch", clientX: 100, clientY: 400 });
+      fireEvent.pointerMove(window, { pointerType: "touch", clientX: 100, clientY: 300 });
+    };
+    const before = document.elementFromPoint;
+    document.elementFromPoint = () => target;
+    try {
+      drag(0);
+      expect(target.classList.contains("is-over")).toBe(true);
+      expect(target.querySelector(".tile--landing")?.textContent).toContain("K");
+      // The square stays in sight: no tile floats over it.
+      expect(document.querySelector(".ghost")).toBeNull();
+      fireEvent.pointerUp(window, { pointerType: "touch", clientX: 100, clientY: 300 });
+      expect(target.querySelector(".tile--landing")).toBeNull();
+      expect(target.getAttribute("aria-label")).toMatch(/bu tur koyduğun K/);
+
+      drag(0);
+      expect(target.classList.contains("is-blocked")).toBe(true);
+      expect(target.querySelector(".tile--landing")).toBeNull();
+      fireEvent.pointerUp(window, { pointerType: "touch", clientX: 100, clientY: 300 });
+      expect(target.getAttribute("aria-label")).toMatch(/bu tur koyduğun K/);
+    } finally {
+      document.elementFromPoint = before;
+    }
+  });
+
   it("asks what a joker stands for", async () => {
     saved("?vaaaaa");
     const { container } = render(<App />);

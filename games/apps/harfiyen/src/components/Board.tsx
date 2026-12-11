@@ -53,6 +53,7 @@ export function Board({
   freshBy,
   dragging,
   hover,
+  held,
   invalid,
   valid,
   preview,
@@ -71,6 +72,8 @@ export function Board({
   dragging: number | null;
   /** The square a dragged tile is over. */
   hover: number | null;
+  /** The tile being dragged, drawn in the square it would land on. */
+  held: { letter: number; joker: boolean } | null;
   /** Draft squares in a word the dictionary lacks. */
   invalid: ReadonlySet<number>;
   /** The draft makes a legal move. */
@@ -107,6 +110,9 @@ export function Board({
         const col = (square % 15) + 1;
         let content: React.ReactNode = null;
         let label = `${row}. satır ${col}. sütun`;
+        // A dragged tile lands on an empty square, or back on its own.
+        const open = letter === EMPTY && (!mine || dragging === square);
+        const over = hover === square;
         if (letter !== -1) {
           const joker = board.joker[square] === 1;
           const order = fresh.get(square);
@@ -120,6 +126,15 @@ export function Board({
             />
           );
           label += `: ${tileName(letter, joker, rules.values[letter])}`;
+        } else if (over && open && held) {
+          content = (
+            <Tile
+              letter={held.letter}
+              joker={held.joker}
+              value={held.letter >= 0 && !held.joker ? rules.values[held.letter] : 0}
+              className="tile--landing"
+            />
+          );
         } else if (mine) {
           const state = invalid.has(square) ? " tile--bad" : valid ? " tile--good" : "";
           content = (
@@ -156,14 +171,15 @@ export function Board({
           );
           label += `, ${NAME[premium]}`;
         }
-        const bubble = preview && preview.square === square;
+        // The score would sit on the square a dragged tile is going to; it's back once the tile lands.
+        const bubble = !held && preview && preview.square === square;
         return (
           <button
             key={square}
             type="button"
             role="gridcell"
             data-square={square}
-            className={`cell${kind ? ` cell--${kind}` : ""}${square === rules.star ? " cell--star" : ""}${letter !== -1 ? " cell--filled" : ""}${mine ? " cell--draft" : ""}${hover === square ? " is-over" : ""}${bubble ? " has-bubble" : ""}`}
+            className={`cell${kind ? ` cell--${kind}` : ""}${square === rules.star ? " cell--star" : ""}${letter !== -1 ? " cell--filled" : ""}${mine ? " cell--draft" : ""}${over ? (open ? " is-over" : " is-blocked") : ""}${bubble ? " has-bubble" : ""}`}
             aria-label={label}
             tabIndex={square === cursor ? 0 : -1}
             onFocus={() => onCursor(square)}

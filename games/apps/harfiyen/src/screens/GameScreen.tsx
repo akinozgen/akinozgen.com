@@ -383,6 +383,7 @@ export function GameScreen({
               freshBy={freshBy}
               dragging={lift && "square" in lift.from ? lift.from.square : null}
               hover={lift?.over ?? null}
+              held={lift?.moved ? { letter: lift.letter, joker: lift.joker } : null}
               invalid={invalid}
               valid={reading?.ok === true}
               preview={preview}
@@ -509,7 +510,8 @@ export function GameScreen({
         </aside>
       </main>
 
-      {lift?.moved && (
+      {/* Under a finger, over the board, the tile shows in the square it will land on instead. */}
+      {lift?.moved && !(lift.touch && lift.over !== null) && (
         <div
           className={`ghost${lift.touch ? " ghost--touch" : ""}`}
           style={{ left: lift.x, top: lift.touch ? lift.y - FINGER_LIFT : lift.y }}

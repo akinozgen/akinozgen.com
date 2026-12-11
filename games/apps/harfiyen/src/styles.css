@@ -741,6 +741,26 @@ a.modes__tab {
   z-index: 1;
 }
 
+/* The square under a dragged tile sits over its neighbours, so the tile it shows can stand proud of them. */
+.cell.is-over {
+  z-index: 2;
+}
+
+/* A dragged tile over a square it can't land on: taken, so it would go back where it came from. Dashed over the tile there, not red: red is a word the dictionary lacks. */
+.cell.is-blocked {
+  z-index: 2;
+}
+
+.cell.is-blocked::after {
+  position: absolute;
+  inset: -1px;
+  z-index: 2;
+  border: 2px dashed var(--ink);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+}
+
 .cell--draft {
   cursor: grab;
 }
@@ -948,6 +968,17 @@ a.modes__tab {
   opacity: 0.3;
 }
 
+/* The tile being dragged, shown in the square it will land on: a size up, ringed, casting a shadow. */
+.tile--landing {
+  box-shadow:
+    inset 0 -0.07em 0 var(--tile-edge),
+    0 0 0 0.09em var(--accent),
+    0 0 0 0.2em color-mix(in srgb, var(--accent) 28%, transparent),
+    0 0.14em 0.3em rgb(0 0 0 / 32%);
+  transform: scale(1.14);
+  pointer-events: none;
+}
+
 .tile--plain .tile__value {
   display: none;
 }
@@ -1151,7 +1182,7 @@ a.modes__tab {
   filter: drop-shadow(0 12px 16px rgb(0 0 0 / 30%));
 }
 
-/* Under a finger the tile rides above it, centred on the square it will land on, and lets that square show through. */
+/* Under a finger, off the board, the tile rides above it; on the board it shows in the square it will land on instead. */
 .ghost--touch {
   width: 44px;
   height: 44px;
