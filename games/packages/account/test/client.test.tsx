@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AccountButton, resetAccountCache } from "../src/client/index.ts";
+import { AccountButton, gameFinished, Leaderboard, resetAccountCache } from "../src/client/index.ts";
 import { CONSENT_VERSION, type User } from "../src/protocol.ts";
 
 /**
@@ -461,5 +461,86 @@ describe("signed in", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(await button("Giriş yap")).toBeTruthy();
+  });
+});
+
+describe("leaderboards", () => {
+  const board = {
+    top: [
+      { rank: 1, name: "Sakin Martı #0007", avatar: "marti", won: true, guesses: 2, seconds: 47 },
+      { rank: 2, name: "Hızlı Tilki #0102", avatar: null, won: false, guesses: 5, seconds: 300 },
+    ],
+    players: 2,
+    me: { rank: 2, name: ME.name, avatar: null, won: true, guesses: 3, seconds: 80, listed: false },
+  };
+
+  beforeEach(() => {
+    document.documentElement.lang = "tr";
+    answers.siralama = (call) => [200, { user: { ...ME, leaderboard: call.headers.get("X-Hesap-Siralama") === "1" } }];
+    answers.liste = () => [200, board];
+  });
+
+  it("are joined and left from the profile's switch", async () => {
+    answers.ben = () => [200, { user: { ...ME, leaderboard: null } }];
+    render(<AccountButton />);
+    fireEvent.click(await button(ME.name));
+    const sheet = await dialog();
+    const toggle = within(sheet).getByRole("switch", { name: /Sıralamalarda görün/ }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(true));
+    expect(calls.some((call) => call.path === "siralama" && call.headers.get("X-Hesap-Siralama") === "1")).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(false));
+    expect(calls.some((call) => call.path === "siralama" && call.headers.get("X-Hesap-Siralama") === "0")).toBe(true);
+  });
+
+  it("are asked about once, after a game has ended, and not again once answered", { timeout: 10_000 }, async () => {
+    answers.ben = () => [200, { user: { ...ME, leaderboard: null } }];
+    render(<AccountButton />);
+    await button(ME.name);
+    act(() => gameFinished());
+    // The game's own ending plays first.
+    expect(screen.queryByRole("region", { name: "Sıralamalarda görünmek ister misin?" })).toBeNull();
+    const ask = await screen.findByRole("region", { name: "Sıralamalarda görünmek ister misin?" }, { timeout: 3000 });
+    fireEvent.click(within(ask).getByRole("button", { name: "Hayır" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: /Sıralamalarda/ })).toBeNull());
+    expect(calls.filter((call) => call.path === "siralama").map((call) => call.headers.get("X-Hesap-Siralama"))).toEqual(["0"]);
+    act(() => gameFinished());
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    expect(screen.queryByRole("region", { name: /Sıralamalarda/ })).toBeNull();
+  });
+
+  it("are not asked about without an account", { timeout: 10_000 }, async () => {
+    render(<AccountButton />);
+    await button("Giriş yap");
+    act(() => gameFinished());
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("show the board in the game's language, and where an unlisted player would be", async () => {
+    answers.ben = () => [200, { user: { ...ME, leaderboard: false } }];
+    render(<Leaderboard game="ortak" day="2026-12-15" lang="tr" />);
+    expect((await screen.findByText("Sakin Martı")).closest("li")?.textContent).toContain("2 tahmin · 0:47");
+    expect(screen.getByText("Hızlı Tilki").closest("li")?.textContent).toContain("Bilemedi");
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Bugün", "Sonsuz"]);
+    expect(await screen.findByText(/Katılsan 2\. sırada olurdun\./)).toBeTruthy();
+    const asked = calls.find((call) => call.path.startsWith("liste"))!;
+    expect(new URLSearchParams(asked.path.split("?")[1]).toString()).toBe("oyun=ortak&tablo=gunluk&gun=2026-12-15");
+
+    fireEvent.click(screen.getByRole("button", { name: "Katıl" }));
+    await waitFor(() => expect(calls.some((call) => call.path === "siralama" && call.headers.get("X-Hesap-Siralama") === "1")).toBe(true));
+
+    fireEvent.click(screen.getByRole("tab", { name: "Sonsuz" }));
+    await waitFor(() => expect(calls.some((call) => call.path === "liste?oyun=ortak&tablo=sonsuz")).toBe(true));
+  });
+
+  it("ask a signed-out visitor to sign in to be on it, in English for an English page", async () => {
+    answers.liste = () => [200, { top: [], players: 0, me: null }];
+    render(<Leaderboard game="vexle" day="2026-12-15" lang="en" />);
+    expect(await screen.findByText("No one here yet. Be the first.")).toBeTruthy();
+    expect(await screen.findByText(/Sign in to show up on the leaderboard\./)).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Today", "Today · Hard", "Endless", "Endless · Hard"]);
   });
 });

@@ -17,6 +17,9 @@ export interface UserRow {
   /** When the player agreed to the notice, and which version; null for accounts from before consent was asked. */
   consented_at?: number | null;
   consent_version?: string | null;
+  /** On the leaderboards: 1 yes, 0 no, null never asked; and when that was answered. Missing before migration 0007. */
+  leaderboard?: number | null;
+  leaderboard_at?: number | null;
 }
 
 /** The account as its player sees it. The words default to two drawn from the id, as harfiyen's device names did. */
@@ -28,6 +31,7 @@ export function userOf(row: UserRow): User {
     tag: nameTag(row.id),
     chosen: row.name,
     avatar: isAvatar(row.avatar) ? row.avatar : null,
+    leaderboard: row.leaderboard == null ? null : row.leaderboard === 1,
     email: row.email,
     provider: row.provider,
     createdAt: row.created_at,

@@ -1,5 +1,5 @@
 import type { User } from "@akinozgen/account";
-import { useAccount } from "@akinozgen/account/client";
+import { Leaderboard, useAccount } from "@akinozgen/account/client";
 import { CODE_PATTERN, cleanName, encode, MAX_PLAYERS, MIN_PLAYERS, NAME_MAX, NAME_MIN, placesOf, VALUES } from "@harfiyen/engine";
 import { readJson, writeJson } from "@travelle/core";
 import { randomName } from "@harfiyen/engine/name-words";
@@ -185,6 +185,9 @@ function Hub({ user, games, WebSocket }: { user: User; games: MyGamesApi; WebSoc
       <div className="hub__main">
         <Games games={games} now={now} />
         <HistoryCard state={history} now={now} />
+        <section className="hub-card hub__boards">
+          <Leaderboard game="harfiyen" lang="tr" />
+        </section>
       </div>
     </main>
   );

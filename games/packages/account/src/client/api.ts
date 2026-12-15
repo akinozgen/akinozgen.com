@@ -1,4 +1,16 @@
-import { ACCOUNT_HEADER, type AccountError, AVATAR_HEADER, type AvatarId, CONSENT_HEADER, CONSENT_VERSION, NAME_HEADER, type User } from "../protocol.ts";
+import {
+  ACCOUNT_HEADER,
+  type AccountError,
+  AVATAR_HEADER,
+  type AvatarId,
+  type Board,
+  BOARD_HEADER,
+  type BoardGame,
+  CONSENT_HEADER,
+  CONSENT_VERSION,
+  NAME_HEADER,
+  type User,
+} from "../protocol.ts";
 
 /**
  * The account API from the page (see protocol.ts): six GETs, each with the
@@ -13,7 +25,7 @@ export type ApiError = AccountError | "ag";
 export type ApiReply<T> = { ok: true; data: T } | { ok: false; error: ApiError; status: number };
 
 const BASE = "/api/hesap";
-const ERRORS: readonly AccountError[] = ["oturum", "token", "eski", "dogrulanmadi", "onay", "ad", "resim", "koken", "yok"];
+const ERRORS: readonly AccountError[] = ["oturum", "token", "eski", "dogrulanmadi", "onay", "ad", "resim", "siralama", "koken", "yok"];
 
 async function call<T>(
   path: string,
@@ -78,6 +90,16 @@ export const renameAccount = (words: string): Promise<ApiReply<{ user: User }>> 
 /** A picture for the account; null puts the letter badge back. */
 export const chooseAvatar = (avatar: AvatarId | null): Promise<ApiReply<{ user: User }>> =>
   call("resim", withUser, { [AVATAR_HEADER]: avatar ?? "" });
+
+/** Whether the account is listed on the games' leaderboards. */
+export const chooseListing = (listed: boolean): Promise<ApiReply<{ user: User }>> =>
+  call("siralama", withUser, { [BOARD_HEADER]: listed ? "1" : "0" });
+
+/** One leaderboard (see BOARDS); `day` is "YYYY-MM-DD", for a day's board. */
+export function fetchBoard(game: BoardGame, board: string, day?: string): Promise<ApiReply<Board>> {
+  const query = new URLSearchParams({ oyun: game, tablo: board, ...(day ? { gun: day } : {}) });
+  return call(`liste?${query}`, (body) => (Array.isArray(body.top) && typeof body.players === "number" ? (body as unknown as Board) : null));
+}
 
 /** Deletes the account and everything it holds, and ends the session. */
 export const deleteAccount = (): Promise<ApiReply<{ ok: true }>> => call("sil", done);

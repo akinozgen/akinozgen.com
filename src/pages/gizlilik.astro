@@ -1,7 +1,7 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 
-const EFFECTIVE = "16 Ekim 2026";
+const EFFECTIVE = "15 Aralık 2026";
 
 const toc = [
   ["veri-sorumlusu", "Veri sorumlusu"],
@@ -124,6 +124,10 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
                 Saklananlar: e-posta adresiniz, giriş yönteminiz, oyun adınız, oyun kayıtlarınız ve oturum bilgisi.
               </li>
               <li>Giriş Google Firebase ile yapılır; şifreniz bu sitenin sunucusuna hiç ulaşmaz.</li>
+              <li>
+                Sıralamalarda görünmek ayrıca isteğe bağlıdır ve başlangıçta kapalıdır. Açarsanız oyun adınız, resminiz
+                ve sonuçlarınız herkese görünür; kapattığınız an tablolardan çıkarsınız.
+              </li>
               <li>Hesaplar 18 yaşından büyükler içindir; hesap açarken bunu ve bu metni okuduğunuzu beyan edersiniz.</li>
               <li>
                 Hesabınızı oyunlardaki hesap penceresinden istediğiniz an silebilirsiniz; iki yıl kullanılmayan hesap
@@ -227,7 +231,8 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
                 <td data-label="Veriler">
                   Seçtiğiniz ad (2–24 karakter) ya da seçmezseniz hesap kimliğinden türetilen iki sözcüklü varsayılan
                   ad; yanında değişmeyen dört haneli numara (ör. “Neşeli Kirpi #4821”). Gerçek adınızı kullanmanız
-                  gerekmez.
+                  gerekmez. Seçerseniz, adın baş harfi yerine görünen hazır hayvan resimlerinden biri; fotoğraf
+                  yüklenmez.
                 </td>
                 <td data-label="Toplama">Hesap penceresinde sizin yazmanızla ya da otomatik olarak.</td>
                 <td data-label="Amaç">
@@ -258,6 +263,23 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
                   dayanması.
                 </td>
                 <td data-label="Hukuki sebep"><span class="nb">m.5/2-c</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Sıralamalar <span class="who">yalnızca kabul ederseniz</span></th>
+                <td data-label="Veriler">
+                  Sıralamalarda görünmeyi kabul edip etmediğiniz ve yanıtınızın zamanı. Kabul ettiyseniz oyun adınız,
+                  resminiz ve sonuçlarınız oyunların sıralama tablolarında herkese gösterilir: günlük bulmacada sonuç,
+                  tahmin ya da puan ve süre; sonsuz modlarda ve harfiyen'de son 7 günde bilinen tur ya da kazanılan
+                  oyun sayısı. Tablolar yeni veri toplamaz, yukarıdaki kayıtlardan hesaplanır.
+                </td>
+                <td data-label="Toplama">
+                  Giriş yapmışken bitirdiğiniz ilk oyundan sonra bir kez sorulan soruya ya da hesap penceresindeki
+                  “Sıralamalarda görün” anahtarına verdiğiniz yanıtla.
+                </td>
+                <td data-label="Amaç">Oyuncuların sonuçlarını birbirleriyle karşılaştırabilmesi.</td>
+                <td data-label="Hukuki sebep">
+                  Açık rıza (<span class="nb">m.5/1</span>); anahtarı kapatarak istediğiniz an geri alabilirsiniz.
+                </td>
               </tr>
               <tr>
                 <th scope="row">harfiyen maç kayıtları</th>
@@ -830,8 +852,8 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
         </ol>
         <p>haklarına sahipsiniz.</p>
         <p class="note">
-          Bazılarını başvuru yapmadan, hemen kendiniz yapabilirsiniz: oyun adınızı değiştirmek, çıkış yapmak ve
-          hesabınızı silmek için hesap penceresini; bildirimleri kapatmak için harfiyen'i; cihazınızdaki oyun
+          Bazılarını başvuru yapmadan, hemen kendiniz yapabilirsiniz: oyun adınızı değiştirmek, sıralamalardan
+          çıkmak, çıkış yapmak ve hesabınızı silmek için hesap penceresini; bildirimleri kapatmak için harfiyen'i; cihazınızdaki oyun
           verilerini silmek için tarayıcınızın site verileri ayarını kullanın.
         </p>
       </section>
@@ -900,8 +922,9 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
       <section id="yururluk">
         <h2><span class="n">{n("yururluk")}</span>Yürürlük</h2>
         <p>
-          Bu metin {EFFECTIVE} tarihinde yürürlüğe girmiştir (sürüm 2). Sürüm 1 (15 Ekim 2026) ile farkı: hesap açarken
-          18 yaş ve metni okuma beyanının istenmesi, iki yıl kullanılmayan hesapların silinmesi, oturum ve oda
+          Bu metin {EFFECTIVE} tarihinde yürürlüğe girmiştir (sürüm 3). Sürüm 2 (16 Ekim 2026) ile farkı: açık rızayla
+          isteğe bağlı sıralamalar ve hazır profil resimleri. Sürüm 2'nin sürüm 1'den (15 Ekim 2026) farkı: hesap
+          açarken 18 yaş ve metni okuma beyanının istenmesi, iki yıl kullanılmayan hesapların silinmesi, oturum ve oda
           sürelerinin kesinleşmesi, silinen hesabın adının rakiplerin geçmişinden kaldırılması.
         </p>
       </section>
@@ -938,6 +961,11 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
             room of a finished game is deleted 7 days after the game ends.
           </li>
           <li>
+            <strong>Leaderboards are opt-in</strong> and off by default. You are asked once, after your first game
+            while signed in, and can change it any time in the account window. If you join, your display name, picture
+            and results are shown to everyone on the games' leaderboards; turning it off takes you off at once.
+          </li>
+          <li>
             <strong>One cookie</strong>, <code>__Host-oturum</code>, strictly necessary for the session. No
             analytics, ads, tracking, profiling or sale of data.
           </li>
@@ -956,7 +984,7 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
             <strong>Accounts are for adults:</strong> opening one asks you to confirm you are 18 or older and have read
             this notice. Accounts unused for two years are deleted automatically.
           </li>
-          <li>Effective 16 October 2026 (version 2).</li>
+          <li>Effective 15 December 2026 (version 3).</li>
         </ul>
       </section>
     </article>

@@ -1,4 +1,5 @@
 import { dailyPuzzle, isPrefix, listOf, type PlayRules, roundNumber, sameJson } from "../../../core/src/record.ts";
+import { HUBS } from "../types.ts";
 import type { Verdict } from "./api.ts";
 
 /**
@@ -23,6 +24,8 @@ export interface TravelleResult {
   perfect: boolean;
   /** Hints taken. */
   hints: number;
+  /** An endless round in hard mode: on a map without the big crossroads (HUBS). Missing before leaderboards. */
+  hard?: boolean;
 }
 
 /**
@@ -43,6 +46,9 @@ export function travelleRules(action: string, query: URLSearchParams): PlayRules
     puzzle = dailyPuzzle(query.get("d"));
   }
   if (!puzzle) return null;
+  // The map the server judged the round on: hard mode is the page's setup, sent as the countries left out.
+  const left = (key ?? "").split(".")[3]?.split("+") ?? [];
+  const hard = key !== null && HUBS.every((hub) => left.includes(hub));
 
   return {
     puzzle,
@@ -69,7 +75,7 @@ export function travelleRules(action: string, query: URLSearchParams): PlayRules
       const won = verdict.status === "won";
       const guesses = verdict.results.length;
       // The solution is a shortest route, start and end left out.
-      return { won, guesses, perfect: won && guesses === (verdict.solution ?? []).length, hints: moves.h.length };
+      return { won, guesses, perfect: won && guesses === (verdict.solution ?? []).length, hints: moves.h.length, ...(hard ? { hard } : {}) };
     },
   };
 }

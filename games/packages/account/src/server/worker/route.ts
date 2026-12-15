@@ -4,6 +4,9 @@ import {
   ACCOUNT_HEADER,
   type AccountError,
   AVATAR_HEADER,
+  BOARD_HEADER,
+  boardOf,
+  type BoardGame,
   CONSENT_HEADER,
   CONSENT_VERSION,
   DATA_HEADER,
@@ -16,8 +19,9 @@ import { originAllowed } from "../origin.ts";
 import { clearedCookie, newSessionId, newUserId, sessionCookie, sessionHash, sessionIdOf } from "../session.ts";
 import { googleKeys, verifyIdToken } from "../token.ts";
 import { type UserRow, userOf } from "../user.ts";
+import { readBoard } from "./boards.ts";
 import { finishedPlays, importedStats, importStats } from "./plays.ts";
-import { accountOf, endSession, openAccount, removeAccount, setAvatar, setName, startSession, userBySession } from "./store.ts";
+import { accountOf, endSession, openAccount, removeAccount, setAvatar, setLeaderboard, setName, startSession, userBySession } from "./store.ts";
 
 export { purgeIdle } from "./store.ts";
 
@@ -98,7 +102,23 @@ export async function routeAccount(request: Request, env: AccountEnv): Promise<R
   const row = hash ? await userBySession(env.DB, hash, now) : null;
   // Each page asks once: the cookie is sent again, so it runs out when the session does, 180 days after last use.
   if (path === "/ben") return row ? json({ user: userOf(row) }, 200, sessionCookie(sessionId!)) : json({ user: null }, 200, sessionId ? clearedCookie() : undefined);
+  // The boards are for everyone to see; a session only adds the player's own line.
+  if (path === "/liste") {
+    const game = url.searchParams.get("oyun");
+    const def = boardOf(game, url.searchParams.get("tablo"));
+    if (!def) return fail("yok", 404);
+    const board = await readBoard(env.DB, game as BoardGame, def, url.searchParams.get("gun"), row?.id ?? null, now);
+    return board ? json(board) : fail("yok", 400);
+  }
+
   if (!row) return fail("oturum", 401, sessionId ? clearedCookie() : undefined);
+
+  if (path === "/siralama") {
+    const asked = request.headers.get(BOARD_HEADER);
+    if (asked !== "1" && asked !== "0") return fail("siralama", 400);
+    const updated = await setLeaderboard(env.DB, row.id, asked === "1", now);
+    return updated ? json({ user: userOf(updated) }) : fail("oturum", 401);
+  }
 
   if (path === "/ad") {
     let asked: string;

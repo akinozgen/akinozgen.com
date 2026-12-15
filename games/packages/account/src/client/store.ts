@@ -1,7 +1,7 @@
 import type { User as FirebaseUser } from "firebase/auth";
 import { useMemo, useSyncExternalStore } from "react";
 import type { AvatarId, User } from "../protocol.ts";
-import { type ApiError, chooseAvatar, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
+import { type ApiError, chooseAvatar, chooseListing, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
 import { type FirebaseKit, loadedFirebase, loadFirebase } from "./load.ts";
 import { accountMessage, errorCode, firebaseMessage, OFFLINE, problemOf } from "./messages.ts";
 import { cachedUser, cacheUser, takeRedirect } from "./storage.ts";
@@ -22,6 +22,8 @@ export interface AccountState {
   notice: string | null;
   /** A first sign-in, held in Firebase while the player is asked to agree to an account being opened. */
   consent: FirebaseUser | null;
+  /** A game just ended for a player never asked about the leaderboards: the top bar asks. */
+  askBoards: boolean;
 }
 
 export interface Account extends AccountState {
@@ -29,6 +31,7 @@ export interface Account extends AccountState {
   signOut: () => Promise<ApiError | null>;
   rename: (words: string) => Promise<ApiError | null>;
   pickAvatar: (avatar: AvatarId | null) => Promise<ApiError | null>;
+  setListed: (listed: boolean) => Promise<ApiError | null>;
   remove: () => Promise<ApiError | null>;
 }
 
@@ -38,7 +41,7 @@ const CHANNEL = "hesap";
 
 const initial = (): AccountState => {
   const user = cachedUser();
-  return user ? { status: "in", user, notice: null, consent: null } : { status: "loading", user: null, notice: null, consent: null };
+  return { status: user ? "in" : "loading", user, notice: null, consent: null, askBoards: false };
 };
 
 let state: AccountState = initial();
@@ -57,7 +60,7 @@ function set(next: Partial<AccountState>): void {
 }
 
 const signedIn = (user: User): void => set({ status: "in", user, consent: null });
-const signedOut = (): void => set({ status: "out", user: null });
+const signedOut = (): void => set({ status: "out", user: null, askBoards: false });
 
 /** Tells the other tabs of this site to ask again. */
 function announce(): void {
@@ -197,6 +200,31 @@ export async function pickAvatar(avatar: AvatarId | null): Promise<ApiError | nu
   return reply.ok ? null : reply.error;
 }
 
+/** Lists the account on the leaderboards, or takes it off; either way the question is answered. */
+export async function setListed(listed: boolean): Promise<ApiError | null> {
+  const reply = await chooseListing(listed);
+  if (reply.ok) changed(() => set({ askBoards: false, user: reply.data.user }));
+  else if (reply.error === "oturum") changed(signedOut);
+  return reply.ok ? null : reply.error;
+}
+
+/** How long the end of a game has to itself before the leaderboard question comes up. */
+export const ASK_AFTER = 1800;
+let askTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A game calls this when one of its games ends. A signed-in player who was
+ * never asked about the leaderboards is asked, once the game's own ending
+ * has played; anyone else, nothing.
+ */
+export function gameFinished(): void {
+  if (state.status !== "in" || state.user?.leaderboard !== null || state.askBoards) return;
+  clearTimeout(askTimer);
+  askTimer = setTimeout(() => {
+    if (state.status === "in" && state.user?.leaderboard === null) set({ askBoards: true });
+  }, ASK_AFTER);
+}
+
 /** Deletes the account on the site's side; Firebase's half is the caller's (see AccountSheet). */
 export async function remove(): Promise<ApiError | null> {
   const reply = await deleteAccount();
@@ -220,7 +248,7 @@ const snapshot = (): AccountState => state;
 /** The account, for any component: who is signed in, and what can be done about it. */
 export function useAccount(): Account {
   const current = useSyncExternalStore(subscribe, snapshot, snapshot);
-  return useMemo(() => ({ ...current, refresh, signOut, rename, pickAvatar, remove }), [current]);
+  return useMemo(() => ({ ...current, refresh, signOut, rename, pickAvatar, setListed, remove }), [current]);
 }
 
 /** Forgets everything, for tests that start each case afresh. */
@@ -231,6 +259,7 @@ export function resetAccountCache(): void {
   started = false;
   asking = null;
   askedAt = 0;
+  clearTimeout(askTimer);
   version++;
   state = initial();
 }

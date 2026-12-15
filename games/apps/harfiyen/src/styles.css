@@ -6362,3 +6362,8 @@ html.is-chat-full body {
   padding-inline: 10px;
   white-space: nowrap;
 }
+
+/* The leaderboard sits in its own card under the history. */
+.hub__boards .account-board {
+  margin-top: 0;
+}

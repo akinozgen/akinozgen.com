@@ -1,4 +1,4 @@
-import { RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
+import { gameFinished, RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
 import { readJson, writeJson } from "@travelle/core";
 import { type Puzzle, type Reveal, SNAP_PX, type TessleMoves, type TessleResult, UNITS_PER_PX } from "@tessle/data/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -372,6 +372,7 @@ export function useTessle(mode: Mode = "daily", active = true): Tessle {
     if (saved.status === "playing") wasPlaying.current = true;
     else if (wasPlaying.current && signedIn) {
       wasPlaying.current = false;
+      gameFinished();
       refresh();
     }
   }, [saved.status, signedIn, refresh]);

@@ -7,8 +7,9 @@
  */
 export { AccountButton, openAccountSheet } from "./AccountButton.tsx";
 export { avatarSrc } from "./avatar.tsx";
+export { Leaderboard } from "./boards.tsx";
 export { type ApiError, type ApiReply, chooseAvatar, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
-export { type Account, type AccountState, type AccountStatus, refresh, resetAccountCache, useAccount } from "./store.ts";
+export { type Account, type AccountState, type AccountStatus, gameFinished, refresh, resetAccountCache, useAccount } from "./store.ts";
 export {
   fetchGame,
   fetchRecords,

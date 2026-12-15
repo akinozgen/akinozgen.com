@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Avatar, PersonIcon } from "./avatar.tsx";
+import { BoardAsk } from "./boards.tsx";
 import { useAccount } from "./store.ts";
 
 type SheetModule = typeof import("./AccountSheet.tsx");
@@ -85,6 +86,7 @@ export function AccountButton(): React.ReactElement {
         {user ? <Avatar user={user} /> : <PersonIcon />}
       </button>
       {Sheet && <Sheet onClose={() => setOpen(false)} />}
+      <BoardAsk />
     </>
   );
 }

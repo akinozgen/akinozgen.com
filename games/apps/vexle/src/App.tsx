@@ -1,4 +1,4 @@
-import { AccountButton } from "@akinozgen/account/client";
+import { AccountButton, Leaderboard } from "@akinozgen/account/client";
 import { readJson, writeJson } from "@travelle/core";
 import { TILES } from "@vexle/data/client";
 import { useEffect, useState } from "react";
@@ -248,6 +248,7 @@ export function App(): React.ReactElement {
           <StatsView stats={daily.stats} imported={daily.imported} />
           <h3>{t("statsEndless")}</h3>
           <StatsView stats={practice.stats} imported={practice.imported} />
+          <Leaderboard game="vexle" day={daily.date} lang={language} />
         </Sheet>
       )}
     </div>

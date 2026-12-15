@@ -1,4 +1,4 @@
-import { RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
+import { gameFinished, RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
 import { readJson, writeJson } from "@travelle/core";
 import { ENDLESS_DECK, MAX_GUESSES, type Status, TILES, type VexleResult, type VexleVerdict } from "@vexle/data/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -266,6 +266,7 @@ export function useVexle(mode: Mode = "daily", active = true): Vexle {
     if (status === "playing") wasPlaying.current = true;
     else if (wasPlaying.current && signedIn) {
       wasPlaying.current = false;
+      gameFinished();
       refresh();
     }
   }, [status, signedIn, refresh]);

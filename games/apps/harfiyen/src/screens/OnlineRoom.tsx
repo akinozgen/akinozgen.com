@@ -1,3 +1,4 @@
+import { gameFinished } from "@akinozgen/account/client";
 import type { ErrorCode, RoomInfo } from "@harfiyen/engine";
 import { readJson, writeJson } from "@travelle/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -114,6 +115,17 @@ function LiveRoom({ code, lexicons, failed, onRetry, onRules, blocked, waiting, 
   // Seated here once: a rematch of three or four that began without this player leaves them out.
   const seated = useRef(false);
   if (room?.you !== null && room?.you !== undefined) seated.current = true;
+
+  // A game played here to its end: the account may ask about the leaderboards.
+  const phase = room?.phase;
+  const played = useRef(false);
+  useEffect(() => {
+    if (phase === "playing" && seated.current) played.current = true;
+    else if (phase === "over" && played.current) {
+      played.current = false;
+      gameFinished();
+    }
+  }, [phase]);
 
   // A nudge or a chat line blinks the title of a tab in the background.
   const [blink, setBlink] = useState<Blink | null>(null);

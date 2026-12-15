@@ -1008,3 +1008,331 @@
   flex-direction: column;
   gap: 16px;
 }
+
+/* --- the leaderboards: the switch in the profile, the question after a first game, a game's board --- */
+
+.account-toggle {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.account-toggle__text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.account-toggle__label {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.account-toggle__caption {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.account-toggle__input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.account-toggle__track {
+  flex: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink-soft) 28%, transparent);
+  transition: background 160ms ease;
+}
+
+.account-toggle__track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--account-raised);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 25%);
+  transition: transform 180ms cubic-bezier(0.3, 0.7, 0.4, 1.2);
+}
+
+.account-toggle__input:checked + .account-toggle__track {
+  background: var(--accent);
+}
+
+.account-toggle__input:checked + .account-toggle__track::after {
+  transform: translateX(18px);
+}
+
+.account-toggle__input:focus-visible + .account-toggle__track {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.account-toggle__input:disabled + .account-toggle__track {
+  opacity: 0.6;
+}
+
+.account-toggle__problem {
+  padding: 0 16px 12px;
+}
+
+.account-ask {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  width: min(440px, calc(100% - 24px));
+  transform: translateX(-50%);
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  color: var(--ink);
+  background: var(--account-solid);
+  border: 1px solid var(--panel-line, var(--line));
+  border-radius: 18px;
+  box-shadow: var(--panel-shadow);
+  animation: account-ask-in 320ms cubic-bezier(0.2, 0.8, 0.3, 1.1);
+}
+
+.account-ask__body {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.account-ask__title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.account-ask__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.account-ask__problem {
+  margin: 0;
+  font-size: 13px;
+  color: var(--wrong);
+}
+
+.account-ask__actions {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+@keyframes account-ask-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+}
+
+.account-board {
+  margin-top: 22px;
+  text-align: left;
+}
+
+.account-board__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.account-board__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.account-board__span {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.account-board__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.account-board__tab {
+  padding: 6px 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  background: var(--account-well);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.account-board__tab.is-on {
+  color: var(--account-on-accent);
+  background: var(--accent);
+}
+
+.account-board__body {
+  min-height: 64px;
+}
+
+.account-board__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-board__list--me {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.account-board__line {
+  display: grid;
+  grid-template-columns: 22px 30px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+.account-board__line.is-you {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.account-board__line .account-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+}
+
+.account-board__rank {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.account-board__line:nth-child(-n + 3) .account-board__rank {
+  color: var(--accent);
+}
+
+.account-board__who {
+  display: grid;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.account-board__id {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.account-board__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.account-board__tag {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+
+.account-board__you {
+  flex: none;
+  margin-left: 2px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 6px;
+}
+
+.account-board__score {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.account-board__note {
+  margin: 8px 0;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.account-board__foot {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.account-board__link {
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.account-board__link:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-ask {
+    animation: none;
+  }
+  .account-toggle__track,
+  .account-toggle__track::after {
+    transition: none;
+  }
+}

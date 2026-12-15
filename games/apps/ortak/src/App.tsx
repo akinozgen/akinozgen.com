@@ -1,4 +1,4 @@
-import { useAccount, usePuzzleRecords } from "@akinozgen/account/client";
+import { gameFinished, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
 import { dateForIndex, dayIndex } from "@travelle/core";
 import { EPOCH, type Mode, type Result } from "@ortak/data/client";
 import { useEffect, useMemo, useState } from "react";
@@ -41,6 +41,7 @@ function Session({ who, date }: { who: string; date: string }) {
     return data;
   }, [records, stats, number]);
   const finished = (mode: Mode, id: string, result: Result) => {
+    gameFinished();
     if (who !== "local") {
       records.refresh();
       return;
@@ -125,7 +126,7 @@ function Session({ who, date }: { who: string; date: string }) {
       <footer className="credits">
         <a href="/games/">akinozgen.com/games</a>
       </footer>
-      {sheet && <Sheet name={sheet} close={() => setSheet(null)} stats={shown} />}
+      {sheet && <Sheet name={sheet} close={() => setSheet(null)} stats={shown} date={date} />}
     </div>
   );
 }

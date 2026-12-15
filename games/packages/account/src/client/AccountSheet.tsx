@@ -744,6 +744,15 @@ function Profile({
   const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
   const dropping = useRef(false);
   const ids = useId();
+  const [listing, setListing] = useState(false);
+  const [listProblem, setListProblem] = useState<string | null>(null);
+  const list = async (listed: boolean): Promise<void> => {
+    setListing(true);
+    setListProblem(null);
+    const error = await account.setListed(listed);
+    setListing(false);
+    if (error) setListProblem(accountMessage(error));
+  };
   /** The picture being saved; undefined while none is. */
   const [choosing, setChoosing] = useState<AvatarId | null | undefined>(undefined);
   const [pictureProblem, setPictureProblem] = useState<string | null>(null);
@@ -893,6 +902,31 @@ function Profile({
             <span className="account-who__how">{google ? "Google hesabıyla" : "E-posta ve şifreyle"}</span>
           </div>
         </div>
+
+        <label className="account-toggle">
+          <span className="account-toggle__text">
+            <span className="account-toggle__label">Sıralamalarda görün</span>
+            <span className="account-toggle__caption" id={`${ids}-boards`}>
+              Açıkken adın, resmin ve sonuçların oyunların sıralama tablolarında herkese görünür.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="account-toggle__input"
+            checked={user.leaderboard === true}
+            disabled={listing}
+            aria-busy={listing || undefined}
+            aria-describedby={`${ids}-boards`}
+            onChange={(event) => void list(event.target.checked)}
+          />
+          <span className="account-toggle__track" aria-hidden="true" />
+        </label>
+        {listProblem && (
+          <p className="account-me__problem account-toggle__problem" role="alert">
+            {listProblem}
+          </p>
+        )}
       </div>
 
       <Message banner={leaveProblem ? { tone: "error", text: leaveProblem } : null} />

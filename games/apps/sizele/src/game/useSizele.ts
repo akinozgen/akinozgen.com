@@ -1,4 +1,4 @@
-import { RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
+import { gameFinished, RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
 import { readJson, writeJson } from "@travelle/core";
 import { band, ROUNDS, type Result, type RoundInfo, type SizeleResult, type Verdict } from "@sizele/data/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -286,6 +286,7 @@ export function useSizele(mode: Mode = "daily", active = true): Sizele {
     if (!played) wasPlaying.current = true;
     else if (wasPlaying.current && signedIn) {
       wasPlaying.current = false;
+      gameFinished();
       refresh();
     }
   }, [played, signedIn, refresh]);

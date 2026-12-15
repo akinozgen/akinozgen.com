@@ -1,4 +1,4 @@
-import { AccountButton } from "@akinozgen/account/client";
+import { AccountButton, Leaderboard } from "@akinozgen/account/client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Board, EmptyBoard } from "./components/Board.tsx";
 import { EndlessSettings } from "./components/EndlessSettings.tsx";
@@ -10,6 +10,7 @@ import { StatsView } from "./components/StatsView.tsx";
 import { ThemeToggle } from "./components/ThemeToggle.tsx";
 import { useLocale } from "./i18n/index.tsx";
 import { useDaily } from "./game/daily.ts";
+import { todayDate } from "./game/puzzle.ts";
 import { DAILY_STATS_KEY } from "./game/records.ts";
 import { useGame, useRecord, type Round } from "./game/useGame.ts";
 
@@ -171,7 +172,7 @@ export function App(): React.ReactElement {
 
 /** Both records side by side, as in the other games. */
 function StatsSheet({ onClose }: { onClose: () => void }): React.ReactElement {
-  const { t } = useLocale();
+  const { t, language } = useLocale();
   const daily = useRecord("daily");
   const endless = useRecord("endless");
   return (
@@ -180,6 +181,7 @@ function StatsSheet({ onClose }: { onClose: () => void }): React.ReactElement {
       <StatsView stats={daily.stats} imported={daily.imported} />
       <h3>{t("statsEndless")}</h3>
       <StatsView stats={endless.stats} imported={endless.imported} />
+      <Leaderboard game="travelle" day={todayDate()} lang={language} />
     </Sheet>
   );
 }

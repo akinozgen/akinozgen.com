@@ -1,4 +1,4 @@
-import { AccountButton } from "@akinozgen/account/client";
+import { AccountButton, Leaderboard } from "@akinozgen/account/client";
 import type { Mode } from "@ortak/data/client";
 import { useEffect, useRef, useState } from "react";
 import { ThemeToggle } from "./ThemeToggle.tsx";
@@ -104,7 +104,17 @@ function Summary({ stats }: { stats: Stats }) {
   );
 }
 
-export function Sheet({ name, stats, close }: { name: SheetName; stats: Record<Mode, Stats>; close: () => void }) {
+export function Sheet({
+  name,
+  stats,
+  date,
+  close,
+}: {
+  name: SheetName;
+  stats: Record<Mode, Stats>;
+  date: string;
+  close: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -159,6 +169,7 @@ export function Sheet({ name, stats, close }: { name: SheetName; stats: Record<M
             <Summary stats={stats.daily} />
             <h3>Sonsuz</h3>
             <Summary stats={stats.endless} />
+            <Leaderboard game="ortak" day={date} lang="tr" />
           </>
         )}
       </div>

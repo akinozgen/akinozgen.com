@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { originAllowed } from "../src/server/origin.ts";
 import { clearedCookie, newSessionId, newUserId, sessionCookie, sessionHash, sessionIdOf } from "../src/server/session.ts";
 import { FIREBASE_KEYS_URL, googleKeys, verifyIdToken } from "../src/server/token.ts";
+import { BOARD_TOP, BOARDS, boardOf } from "../src/protocol.ts";
+import { type DayLine, outcomeOf, rankDay, rankWeek, type WeekLine } from "../src/server/ranking.ts";
 import { userOf } from "../src/server/user.ts";
 
 const PROJECT = "akinozgencom-c94bd";
@@ -171,5 +173,103 @@ describe("the origin check", () => {
     expect(originAllowed(request({ Origin: "https://evil.example" }), url)).toBe(false);
     expect(originAllowed(request({ "Sec-Fetch-Site": "cross-site" }), url)).toBe(false);
     expect(originAllowed(request({}), url)).toBe(false);
+  });
+});
+
+describe("leaderboards", () => {
+  const def = (id: string) => boardOf("ortak", id) ?? boardOf("vexle", id)!;
+  const player = (id: string, listed = true) => ({ id, name: `Oyuncu ${id} #${id.padStart(4, "0")}`, avatar: null, listed });
+  const day = (id: string, result: unknown, seconds: number, listed = true): DayLine => ({
+    player: player(id, listed),
+    outcome: outcomeOf(result)!,
+    seconds,
+  });
+
+  it("read every game's result the same way", () => {
+    expect(outcomeOf({ won: true, guesses: 2 })).toEqual({ won: true, guesses: 2, hints: 0, score: null, hard: false });
+    expect(outcomeOf({ won: false, guesses: 6, hard: true })).toMatchObject({ won: false, hard: true });
+    expect(outcomeOf({ won: true, claimed: { hard: true } })).toMatchObject({ won: true, guesses: null, hard: true });
+    expect(outcomeOf({ won: true, guesses: 5, perfect: true, hints: 1 })).toMatchObject({ hints: 1 });
+    expect(outcomeOf({ total: 87, greats: 2 })).toMatchObject({ won: true, score: 87 });
+    expect(outcomeOf(null)).toBeNull();
+    expect(outcomeOf({ guesses: 3 })).toBeNull();
+  });
+
+  it("rank a day by result, then guesses, then time, a tie sharing its place", () => {
+    const board = rankDay(
+      [
+        day("1", { won: true, guesses: 3 }, 90),
+        day("2", { won: true, guesses: 2 }, 300),
+        day("3", { won: false, guesses: 5 }, 20),
+        day("4", { won: true, guesses: 3 }, 90),
+        day("5", { won: true, guesses: 1 }, 5, false),
+      ],
+      def("gunluk"),
+      "5",
+    );
+    expect(board.top.map((entry) => [entry.rank, entry.name.split(" ")[1]])).toEqual([
+      [1, "2"],
+      [2, "1"],
+      [2, "4"],
+      [4, "3"],
+    ]);
+    expect(board.players).toBe(4);
+    expect(board.top[0]).toMatchObject({ won: true, guesses: 2, seconds: 300 });
+    // Not listed: only told where they would be, and never shown to others.
+    expect(board.me).toMatchObject({ rank: 1, listed: false });
+    expect(board.top.some((entry) => entry.name.includes("Oyuncu 5"))).toBe(false);
+  });
+
+  it("keep a hard board to hard results, and rank points highest first", () => {
+    const hard = rankDay([day("1", { won: true, guesses: 2, hard: false }, 9), day("2", { won: true, guesses: 4, hard: true }, 9)], def("gunluk-zor"), null);
+    expect(hard.top.map((entry) => entry.guesses)).toEqual([4]);
+    const points = rankDay([day("1", { total: 70 }, 30), day("2", { total: 92 }, 60)], def("gunluk"), "1");
+    expect(points.top.map((entry) => entry.score)).toEqual([92, 70]);
+    expect(points.me).toMatchObject({ rank: 2, listed: true, score: 70 });
+  });
+
+  it("rank a week by rounds solved, then fewer rounds, or by the best points", () => {
+    const won = (id: string, ok: boolean, hard = false): WeekLine => ({ player: player(id), outcome: outcomeOf({ won: ok, guesses: 3, hard })! });
+    const week = rankWeek([won("1", true), won("1", false), won("1", true), won("2", true), won("2", true), won("3", true, true)], def("sonsuz"), "1");
+    expect(week.top.map((entry) => [entry.rank, entry.wins, entry.played])).toEqual([
+      [1, 2, 2],
+      [2, 2, 3],
+      [3, 1, 1],
+    ]);
+    expect(week.me).toMatchObject({ rank: 2, listed: true });
+    expect(rankWeek([won("1", true), won("3", true, true)], def("sonsuz-zor"), null).top).toHaveLength(1);
+    const best = rankWeek(
+      [
+        { player: player("1"), outcome: outcomeOf({ total: 60 })! },
+        { player: player("1"), outcome: outcomeOf({ total: 81 })! },
+        { player: player("2"), outcome: outcomeOf({ total: 75 })! },
+      ],
+      def("sonsuz"),
+      null,
+    );
+    expect(best.top.map((entry) => entry.best)).toEqual([81, 75]);
+  });
+
+  it("show at most ten, and the player's own line below them", () => {
+    const lines = Array.from({ length: 14 }, (_, i) => day(String(i + 1), { won: true, guesses: i + 1 }, 10));
+    const board = rankDay(lines, def("gunluk"), "13");
+    expect(board.top).toHaveLength(BOARD_TOP);
+    expect(board.players).toBe(14);
+    expect(board.me).toMatchObject({ rank: 13, listed: true });
+  });
+
+  it("are only the boards each game has", () => {
+    expect(BOARDS.ortak.map((board) => board.id)).toEqual(["gunluk", "sonsuz"]);
+    expect(boardOf("harfiyen", "masa")).toMatchObject({ table: true });
+    expect(boardOf("ortak", "gunluk-zor")).toBeNull();
+    expect(boardOf("toString", "gunluk")).toBeNull();
+    expect(boardOf(null, "gunluk")).toBeNull();
+  });
+
+  it("show the account's answer: yes, no, or never asked", () => {
+    const row = { id: "a".repeat(64), firebase_uid: "u", email: null, provider: "google.com", name: null, created_at: 1, seen_at: 1 };
+    expect(userOf(row).leaderboard).toBeNull();
+    expect(userOf({ ...row, leaderboard: 1 }).leaderboard).toBe(true);
+    expect(userOf({ ...row, leaderboard: 0 }).leaderboard).toBe(false);
   });
 });

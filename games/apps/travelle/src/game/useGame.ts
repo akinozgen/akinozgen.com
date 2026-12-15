@@ -1,4 +1,4 @@
-import { RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
+import { gameFinished, RecordConflict, useAccount, usePuzzleRecords } from "@akinozgen/account/client";
 import { emptyStats, readJson, recordResult, type Stats, writeJson } from "@travelle/core";
 import type { HintName, Status, TravelleResult, Verdict } from "@travelle/geo/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -188,6 +188,7 @@ export function useGame({ puzzle, statsKey, sequence }: Round): Game {
     else if (wasPlaying.current && signedIn) {
       wasPlaying.current = false;
       refresh();
+      gameFinished();
     }
   }, [status, signedIn, refresh]);
 

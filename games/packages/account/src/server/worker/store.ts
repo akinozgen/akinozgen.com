@@ -70,6 +70,14 @@ export async function setAvatar(db: D1Database, userId: string, avatar: string |
   return db.prepare("UPDATE users SET avatar = ? WHERE id = ? RETURNING *").bind(avatar, userId).first<UserRow>();
 }
 
+/** The player's answer about the leaderboards, and when it was given. */
+export async function setLeaderboard(db: D1Database, userId: string, listed: boolean, now: number): Promise<UserRow | null> {
+  return db
+    .prepare("UPDATE users SET leaderboard = ?, leaderboard_at = ? WHERE id = ? RETURNING *")
+    .bind(listed ? 1 : 0, now, userId)
+    .first<UserRow>();
+}
+
 export async function setName(db: D1Database, userId: string, name: string | null): Promise<UserRow | null> {
   return db.prepare("UPDATE users SET name = ? WHERE id = ? RETURNING *").bind(name, userId).first<UserRow>();
 }

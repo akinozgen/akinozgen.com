@@ -2,7 +2,7 @@
  * The account API end to end, against a running Worker (the dev one by
  * default), with a real Firebase token: a throwaway email-and-password user
  * is made through Firebase's REST API, signed in here, renamed, given a
- * picture, signed out,
+ * picture, put on the leaderboards and taken off, signed out,
  * deleted — and then deleted from Firebase too.
  *
  *   pnpm --filter @harfiyen/engine dev:mp      # the dev Worker, which serves /api/hesap
@@ -12,7 +12,7 @@
  * site must not, and against the site that refusal is what's checked.
  */
 import { FIREBASE_CONFIG } from "../src/config.ts";
-import { CONSENT_VERSION } from "../src/protocol.ts";
+import { BOARDS, CONSENT_VERSION } from "../src/protocol.ts";
 
 const base = process.argv[2] ?? "http://localhost:8787";
 const live = new URL(base).hostname !== "localhost";
@@ -80,6 +80,23 @@ try {
     check((await call("ben", cookie)).body.user?.avatar === "tilki", "the fox is still there on the next visit");
     check((await call("resim", cookie, { "X-Hesap-Resim": "ejderha" })).body.error === "resim", "a picture not in the set is turned away");
     check((await call("resim", cookie, { "X-Hesap-Resim": "" })).body.user?.avatar === null, "empty puts the letter back");
+
+    // The leaderboards: never asked to begin with, then yes and no; every board answers, signed in or not.
+    check(me.body.user?.leaderboard === null, "never asked about the leaderboards");
+    check((await call("siralama", cookie, { "X-Hesap-Siralama": "evet" })).body.error === "siralama", "an answer other than 1 or 0 is turned away");
+    check((await call("siralama", cookie, { "X-Hesap-Siralama": "1" })).body.user?.leaderboard === true, "on the leaderboards");
+    check((await call("ben", cookie)).body.user?.leaderboard === true, "still on them on the next visit");
+    for (const [game, boards] of Object.entries(BOARDS)) {
+      for (const board of boards) {
+        const query = `liste?oyun=${game}&tablo=${board.id}${board.span === "day" ? "&gun=2026-12-15" : ""}`;
+        const [mine, anyone] = [await call(query, cookie), await call(query, null)];
+        if (!Array.isArray(mine.body.top) || mine.body.me !== null || anyone.body.me !== null) throw new Error(`FAILED: ${query} ${JSON.stringify(mine.body)}`);
+      }
+    }
+    check(true, "every game's every board answers, with no line for a player who hasn't played");
+    check((await call("liste?oyun=ortak&tablo=gunluk", cookie)).status === 400, "a day's board without the day → 400");
+    check((await call("liste?oyun=ortak&tablo=gunluk-zor&gun=2026-12-15", cookie)).status === 404, "a board the game hasn't → 404");
+    check((await call("siralama", cookie, { "X-Hesap-Siralama": "0" })).body.user?.leaderboard === false, "off the leaderboards again");
 
     // A device's stats are imported once per game, and come back with the (empty) record.
     const stats = { played: 12, won: 9, streak: 3 };

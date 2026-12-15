@@ -3,6 +3,7 @@ import { judgeRecorded, type PlayStore, type StoredPlay } from "../../core/src/r
 import { borderGraph } from "../src/index.ts";
 import { type DailyPuzzle, type EndlessResponse, handleTravelle, type Verdict } from "../src/server/api.ts";
 import { type TravelleMoves, type TravelleResult, travelleRules } from "../src/server/record.ts";
+import { HUBS } from "../src/types.ts";
 
 const graph = borderGraph();
 const SEED = "test-seed-not-the-real-one";
@@ -95,6 +96,15 @@ describe("the summary of a finished round", () => {
   it("counts giving up as a loss", async () => {
     const lost = (await judge(new URLSearchParams({ d: DATE, s: "1" }))).body as Verdict;
     expect(rules({ d: DATE }).result(lost, { g: [], h: [], s: true })).toEqual({ won: false, guesses: 0, perfect: false, hints: 0 });
+  });
+
+  it("marks an endless round played without the big crossroads as hard, for the leaderboards", async () => {
+    const lost = (await judge(new URLSearchParams({ d: DATE, s: "1" }))).body as Verdict;
+    const moves = { g: [], h: [], s: true };
+    const hubs = [...HUBS].reverse().join("+");
+    expect(rules({ k: `fr.es.63.${hubs}`, r: "7" }).result(lost, moves)).toMatchObject({ hard: true });
+    expect(rules({ k: `fr.es.63.${HUBS.slice(1).join("+")}`, r: "7" }).result(lost, moves)).not.toHaveProperty("hard");
+    expect(rules({ k: "fr.es.63.", r: "7" }).result(lost, moves)).not.toHaveProperty("hard");
   });
 });
 
