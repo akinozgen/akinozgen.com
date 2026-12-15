@@ -2,6 +2,7 @@
 
 The small browser games served under [akinozgen.com/games](https://akinozgen.com/games).
 
+- **ortak** — five Turkish phrases with the same first word missing. Each miss reveals the next clue. Daily and endless modes. See [the word bank](packages/ortak/README.md).
 - **travelle** — a clone of [travle.earth](https://travle.earth): name the
   countries that link a start country to an end country by land.
 - **vexle** — a daily flag game: every guess turns over one tile of the flag,
@@ -27,6 +28,7 @@ countries dropped, and a route length you choose.
 
 | Path             | What lives there                                                    |
 | ---------------- | ------------------------------------------------------------------- |
+| `apps/ortak`, `packages/ortak` | Turkish word puzzle, its question bank and judge |
 | `packages/geo`   | Border graph: the Natural Earth pipeline, the solver, the game server |
 | `packages/core`  | Game-agnostic bits shared across games (daily index, storage, share)  |
 | `apps/travelle`  | The game itself — React + Vite                                        |

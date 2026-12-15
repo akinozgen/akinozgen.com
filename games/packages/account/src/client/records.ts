@@ -5,7 +5,7 @@ import { refresh as refreshAccount, useAccount } from "./store.ts";
 
 /**
  * The daily puzzles' records, from the page's side, for every game that has
- * them (travelle, vexle, tessle, sizele). While someone is signed in, the
+ * them (travelle, vexle, tessle, sizele, ortak). While someone is signed in, the
  * server keeps each puzzle as it judges it; the page asks for the finished
  * ones to show the record, and only counts them. The device's own record
  * from before the account is sent once per game, the first time, and kept

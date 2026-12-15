@@ -29,7 +29,7 @@ export async function recordedReply<Moves, Result, Asked>(
   env: RecordEnv,
   rules: PlayRules<Moves, Result, Asked> | null,
   query: URLSearchParams,
-  judge: (query: URLSearchParams) => Promise<Reply>,
+  judge: (query: URLSearchParams, finished?: boolean) => Promise<Reply>,
 ): Promise<Reply> {
   const db = env.DB;
   if (!rules || !db) return judge(query);

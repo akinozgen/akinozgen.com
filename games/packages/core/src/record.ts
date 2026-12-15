@@ -97,7 +97,7 @@ const conflict = (moves: unknown): Reply => ({
 export async function judgeRecorded<Moves, Result, Request>(
   rules: PlayRules<Moves, Result, Request>,
   store: PlayStore<Moves, Result>,
-  judge: (query: URLSearchParams) => Promise<Reply>,
+  judge: (query: URLSearchParams, finished?: boolean) => Promise<Reply>,
   query: URLSearchParams,
   onError: (error: unknown) => void = () => {},
 ): Promise<Reply> {
@@ -111,7 +111,7 @@ export async function judgeRecorded<Moves, Result, Request>(
 
   if (play && play.finishedAt !== null) {
     if (!rules.same(play.moves, rules.moves)) return conflict(play.moves);
-    return own(await judge(rules.replay(play.moves)));
+    return own(await judge(rules.replay(play.moves), true));
   }
 
   const moves = rules.extend(play?.moves ?? null, rules.moves);

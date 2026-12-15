@@ -10,6 +10,15 @@ export interface Game {
 /** Everything under /games. The sources live in this repo under games/. */
 export const games: Game[] = [
   {
+    slug: "ortak",
+    name: "ortak",
+    tagline: "five clues, one word",
+    description:
+      "A daily word puzzle in Turkish. Find the word that goes before all five clues. Each miss turns over another card and brings a new hint: the topic, the first letter, a short description. Keep playing in endless mode.",
+    year: "2026",
+    tags: ["daily", "word game", "in Turkish"],
+  },
+  {
     slug: "harfiyen",
     name: "harfiyen",
     tagline: "every letter counts",

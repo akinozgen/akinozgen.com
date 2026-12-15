@@ -48,7 +48,7 @@ export const CONSENT_VERSION = "2026-10-16";
 export const MIN_AGE = 18;
 
 /** The games whose puzzles an account keeps (see migrations/0003_plays.sql). */
-export const PUZZLE_GAMES = ["travelle", "vexle", "tessle", "sizele"] as const;
+export const PUZZLE_GAMES = ["travelle", "vexle", "tessle", "sizele", "ortak"] as const;
 export type PuzzleGame = (typeof PUZZLE_GAMES)[number];
 
 /** A finished puzzle as the account keeps it: the game's own summary of the server's verdict. */

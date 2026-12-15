@@ -1,0 +1,468 @@
+:root {
+  --bg: #f4f2ec;
+  --surface: #ffffff;
+  --line: #e2ddd3;
+  --ink: #1b1917;
+  --ink-soft: #6b655c;
+  --accent: #3d55c8;
+  --start: #7048e8;
+  --end: #1098ad;
+  --chain: #2f9e44;
+  --detour: #e8890c;
+  --wrong: #d6483b;
+  --space: #dbe5ec;
+  --space-far: #b9cad6;
+  --grid-dot: rgb(40 70 100 / 10%);
+  --panel: color-mix(in srgb, var(--surface) 84%, transparent);
+  --panel-solid: #ffffff;
+  --panel-line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --panel-shadow: 0 18px 50px rgb(30 50 70 / 16%), 0 2px 6px rgb(30 50 70 / 8%);
+  --warn-text: #b45309;
+  --win-text: #237a35;
+  --radius: 12px;
+  color-scheme: light dark;
+}
+
+/* Dark: by the system unless the player picked light, or by the player's pick.
+   The two copies below must stay identical. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #131519;
+    --surface: #181b22;
+    --line: #2e333b;
+    --ink: #e9e6e1;
+    --ink-soft: #9aa0a8;
+    --accent: #7a95ff;
+    --start: #b294ff;
+    --end: #45dcef;
+    --chain: #4fca6a;
+    --detour: #f0a344;
+    --wrong: #ef6a5d;
+    --space: #0e1626;
+    --space-far: #04070d;
+    --grid-dot: rgb(160 190 230 / 7%);
+    --panel: color-mix(in srgb, var(--surface) 78%, transparent);
+    --panel-solid: #1b1f27;
+    --panel-line: color-mix(in srgb, #fff 9%, transparent);
+    --panel-shadow: 0 18px 50px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 25%);
+    --warn-text: #f0a344;
+    --win-text: #63e07f;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #131519;
+  --surface: #181b22;
+  --line: #2e333b;
+  --ink: #e9e6e1;
+  --ink-soft: #9aa0a8;
+  --accent: #7a95ff;
+  --start: #b294ff;
+  --end: #45dcef;
+  --chain: #4fca6a;
+  --detour: #f0a344;
+  --wrong: #ef6a5d;
+  --space: #0e1626;
+  --space-far: #04070d;
+  --grid-dot: rgb(160 190 230 / 7%);
+  --panel: color-mix(in srgb, var(--surface) 78%, transparent);
+  --panel-solid: #1b1f27;
+  --panel-line: color-mix(in srgb, #fff 9%, transparent);
+  --panel-shadow: 0 18px 50px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 25%);
+  --warn-text: #f0a344;
+  --win-text: #63e07f;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: radial-gradient(ellipse at 50% 0%, var(--space), var(--space-far)) fixed;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  font:
+    15px/1.55 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  /* A faint survey grid: the page is a chart table, the flag the thing on it. */
+  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.6px);
+  background-size: 26px 26px;
+  background-attachment: fixed;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+:where(button, input, select, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- frame --- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: max(18px, env(safe-area-inset-top)) 28px max(18px, env(safe-area-inset-bottom));
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand__mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.brand__mark rect {
+  fill: var(--ink-soft);
+}
+
+.brand__mark path {
+  fill: var(--accent);
+}
+
+.brand__name {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 850;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  color: var(--accent);
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .brand__name {
+    background: linear-gradient(105deg, var(--start), var(--accent) 40%, var(--end) 75%, var(--chain));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.brand__tag {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.modes {
+  display: flex;
+  gap: 2px;
+  /* The middle of the room between the name and the buttons. */
+  margin-inline: auto;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.modes__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+
+.modes__tab:hover:not(.is-on) {
+  color: var(--ink);
+}
+
+.modes__tab.is-on {
+  color: #fff;
+  background: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .modes__tab.is-on {
+    color: #0b1020;
+  }
+}
+
+:root[data-theme="dark"] .modes__tab.is-on {
+  color: #0b1020;
+}
+
+.topbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/*
+ * The account's round button, in the same place in every game: on a wide
+ * screen the first of the tools, at their spacing; on a phone at the end of
+ * the switch's row (see below).
+ */
+.topbar__account {
+  display: flex;
+  margin-right: -4px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    color 150ms ease,
+    transform 90ms ease;
+}
+
+.icon-button {
+  width: 38px;
+  padding: 0;
+}
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-button:hover {
+  color: var(--accent);
+}
+
+.icon-button:active {
+  transform: scale(0.96);
+}
+
+.credits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  margin-top: 40px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.credits a {
+  color: inherit;
+}
+
+/* --- stats --- */
+
+.stats__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+}
+
+.stats__cell {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  padding: 10px 4px;
+  text-align: center;
+  background: color-mix(in srgb, var(--ink-soft) 8%, transparent);
+  border-radius: 12px;
+}
+
+.stats__cell dd {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats__cell dt {
+  hyphens: auto;
+  color: var(--ink-soft);
+  font-size: 10.5px;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 880px) {
+  .app {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .brand__tag {
+    display: none;
+  }
+
+  /* The switch takes a row of its own under the name and the tools, with the account at its end. */
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .modes {
+    order: 3;
+    /* Too wide for the first row, with room left for the account beside it. */
+    flex: 1 0 calc(100% - 52px);
+    margin-inline: 0;
+    justify-content: stretch;
+  }
+
+  .topbar__account {
+    order: 4;
+    margin-right: 0;
+  }
+
+  .modes__tab {
+    flex: 1;
+    justify-content: center;
+  }
+}
+@media (max-width: 420px) {
+  .brand {
+    gap: 7px;
+  }
+
+  .brand__mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .brand__name {
+    font-size: 24px;
+  }
+
+  .topbar__tools {
+    gap: 4px;
+  }
+
+  .topbar .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+}
+/* The narrowest phones: still the name and the tools on one row. */
+@media (max-width: 350px) {
+  .app {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .topbar {
+    column-gap: 8px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand__mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .brand__name {
+    font-size: 21px;
+  }
+
+  .topbar .icon-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .modes__tab {
+    padding: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
