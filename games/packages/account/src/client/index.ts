@@ -6,6 +6,7 @@
  * is exported from here, so neither lands in a game's own bundle.
  */
 export { AccountButton, openAccountSheet } from "./AccountButton.tsx";
+export { avatarSrc } from "./avatar.tsx";
 export { type ApiError, type ApiReply, chooseAvatar, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
 export { type Account, type AccountState, type AccountStatus, refresh, resetAccountCache, useAccount } from "./store.ts";
 export {

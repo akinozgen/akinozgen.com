@@ -56,6 +56,8 @@ export type Phase = "waiting" | "playing" | "over";
 export interface SeatInfo {
   name: string;
   online: boolean;
+  /** The picture the account picked (account AVATARS); absent for the letter badge. */
+  avatar?: string;
 }
 
 /** A room as one browser sees it. */
@@ -201,6 +203,8 @@ export type Summary =
       you: number | null;
       turn: number | null;
       names: (string | null)[];
+      /** Each seat's picture, when anyone has one; null for the letter badge. */
+      avatars?: (string | null)[];
       scores: number[];
       winner: number | null;
       /** Which seats have asked for a rematch, once a game is over. */
@@ -225,6 +229,8 @@ export interface PastGame {
   gameNo: number;
   /** The other player's name when the game ended; null in a game of three or four. */
   opponent: string | null;
+  /** The other player's picture as their account has it now; absent for the letter badge. */
+  opponentAvatar?: string;
   you: number;
   /** The other player's score; in a game of three or four, the best of the others'. */
   them: number;
@@ -243,6 +249,8 @@ export interface PastGame {
 /** One seat of a finished game of three or four. `name` is null once its account is gone. */
 export interface PastSeat {
   name: string | null;
+  /** The seat's picture as its account has it now; absent for the letter badge. */
+  avatar?: string;
   score: number;
   place: number;
 }

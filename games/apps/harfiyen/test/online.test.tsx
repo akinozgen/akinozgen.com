@@ -367,6 +367,26 @@ describe("a table of three or four", () => {
     expect(socket.of("join")).toHaveLength(1);
   });
 
+  it("shows the picture an account picked in place of its letters", () => {
+    at("#/oda/K7Q2XM");
+    const socket = roomSocket();
+    socket.receive({
+      t: "room",
+      room: roomInfo({ phase: "waiting", you: null, host: 1, seats: [null, { name: HOST, online: true, avatar: "tilki" }] }),
+      table: null,
+    });
+    const card = screen.getByRole("region", { name: "Davet" });
+    expect(card.querySelector("img.monogram")?.getAttribute("src")).toContain("tilki");
+    // One not in the set (a newer page's, say) keeps the letters.
+    socket.receive({
+      t: "room",
+      room: roomInfo({ phase: "waiting", you: null, host: 1, seats: [null, { name: HOST, online: true, avatar: "ejderha" }] }),
+      table: null,
+    });
+    expect(card.querySelector("img.monogram")).toBeNull();
+    expect(card.querySelector(".monogram")?.textContent).not.toBe("");
+  });
+
   it("a turn left for a day: the others may vote to skip it, and see the count", async () => {
     at("#/oda/K7Q2XM");
     const socket = roomSocket();

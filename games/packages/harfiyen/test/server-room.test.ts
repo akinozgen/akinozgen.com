@@ -16,6 +16,7 @@ import {
   onAlarm,
   OVER_TTL,
   rename,
+  repicture,
   type Room,
   skipVotes,
   stateFor,
@@ -280,6 +281,57 @@ describe("names in a room", () => {
     expect(rename(renamed, A, "Ali Can")).toBeNull();
     expect(rename(renamed, A, undefined)).toBeNull();
     expect(rename(renamed, C, "Kimse")).toBeNull();
+  });
+});
+
+describe("pictures in a room", () => {
+  const seatInfo = (room: Room, pub: string) => {
+    const info = stateFor(room, pub, both);
+    if (info.t !== "room") throw new Error("no room");
+    return info.room.seats;
+  };
+
+  it("show the one each seated account picked, and nothing for the rest", () => {
+    const d = deps();
+    const room = createMatched("Q9TR4K", [A, B], d, ["Ali", "Veli"]);
+    const pictured = repicture(room, A, "tilki")!;
+    const a = room.seats.indexOf(A);
+    const b = room.seats.indexOf(B);
+    expect(seatInfo(pictured, B)[a]!.avatar).toBe("tilki");
+    expect(seatInfo(pictured, B)[b]).not.toHaveProperty("avatar");
+    const summary = summaryOf(pictured, "Q9TR4K", B);
+    if (summary.gone) throw new Error("gone");
+    expect(summary.avatars?.[a]).toBe("tilki");
+    expect(summary.avatars?.[b]).toBeNull();
+    // A room nobody has a picture in says nothing of them.
+    const plain = summaryOf(room, "Q9TR4K", B);
+    expect(plain.gone ? null : plain.avatars).toBeUndefined();
+  });
+
+  it("change only when the account's does, and only for seated players", () => {
+    const d = deps();
+    const room = repicture(createMatched("Q9TR4K", [A, B], d, ["Ali", "Veli"]), A, "kedi")!;
+    expect(repicture(room, A, "kedi")).toBeNull();
+    // A socket from before pictures, or a visitor, changes nothing.
+    expect(repicture(room, A, undefined)).toBeNull();
+    expect(repicture(room, C, "baykus")).toBeNull();
+    // Back to the letter, and a picture not in the set is the letter too.
+    expect(repicture(room, A, "")!.avatars).toEqual({});
+    expect(repicture(room, A, "ejderha")!.avatars).toEqual({});
+  });
+
+  it("go with a seat given up, and come with one taken", () => {
+    const d = deps();
+    let room = createInvite("K7Q2XM", A, d, "Ali", 3);
+    room = handle(room, B, { t: "join" }, d, "Veli").room!;
+    room = repicture(room, B, "marti")!;
+    room = handle(room, B, { t: "leave" }, d).room!;
+    expect(room.seats).not.toContain(B);
+    // The seat is free and shows no picture; B's goes with the next change.
+    room = handle(room, C, { t: "join" }, d, "Can").room!;
+    room = repicture(room, C, "kirpi")!;
+    expect(room.avatars).toEqual({ [C]: "kirpi" });
+    expect(seatInfo(room, A)[room.seats.indexOf(C)]!.avatar).toBe("kirpi");
   });
 });
 

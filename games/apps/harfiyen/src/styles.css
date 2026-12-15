@@ -3302,6 +3302,14 @@ a.button {
   border-radius: 16px;
 }
 
+/* A picked picture fills the badge; it brings its own colours. */
+.monogram--pic {
+  display: block;
+  object-fit: cover;
+  background: var(--well);
+  user-select: none;
+}
+
 .monogram--empty {
   color: var(--ink-soft);
   background: var(--well);

@@ -16,6 +16,7 @@ import {
   noticesFor,
   onAlarm,
   rename,
+  repicture,
   type Room,
   seatOf,
   stateFor,
@@ -41,9 +42,13 @@ export function vapidFrom(env: HarfiyenEnv): Promise<{ privateKey: CryptoKey; pu
 /** The headers the router hands a room the signed-in account in; a browser's own are never passed on. */
 export const PLAYER_HEADER = "X-Harfiyen-Player";
 export const NAME_HEADER = "X-Harfiyen-Name";
+export const AVATAR_HEADER = "X-Harfiyen-Avatar";
 
-/** The account the router says is behind a socket: its id, and its own words for a name ("" for the default). */
-export function playerOf(request: Request): { pub: string; name: string } | null {
+/**
+ * The account the router says is behind a socket: its id, its own words for
+ * a name ("" for the default) and its picture ("" for the letter badge).
+ */
+export function playerOf(request: Request): { pub: string; name: string; avatar: string } | null {
   const pub = request.headers.get(PLAYER_HEADER);
   if (!pub || !/^[0-9a-f]{64}$/.test(pub)) return null;
   let name = "";
@@ -52,15 +57,15 @@ export function playerOf(request: Request): { pub: string; name: string } | null
   } catch {
     // a name that doesn't decode is no name
   }
-  return { pub, name };
+  return { pub, name, avatar: request.headers.get(AVATAR_HEADER) ?? "" };
 }
 
 /** Kept on each socket, so it survives the object sleeping between messages. */
 interface Attachment {
   /** The account behind the socket, once it has said hello. */
   pub: string | null;
-  /** The account, as the router named it when the socket opened. */
-  who: { pub: string; name: string };
+  /** The account, as the router named it when the socket opened (sockets from before pictures lack `avatar`). */
+  who: { pub: string; name: string; avatar?: string };
   /** The account's own words for a name, for taking a seat. */
   name?: string;
   /** Messages in the current window, for the rate limit. */
@@ -121,10 +126,12 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     await this.ctx.storage.put(CHAT_KEY, chat);
   }
 
-  /** A new invitation for `max` players under `code`; false if the code is taken. */
-  async createInvite(code: string, host: string, name?: string, max = 2): Promise<boolean> {
+  /** A new invitation for `max` players under `code`, the host's picture on it; false if the code is taken. */
+  async createInvite(code: string, host: string, name?: string, max = 2, avatar?: string): Promise<boolean> {
     if (await this.load()) return false;
-    const room = createInvite(code, host, this.deps(), name, max);
+    const invited = createInvite(code, host, this.deps(), name, max);
+    // Whoever opens the link sees it even before the host's own page has said hello.
+    const room = repicture(invited, host, avatar) ?? invited;
     await this.store(room);
     await this.ctx.storage.setAlarm(room.createdAt + INVITE_TTL);
     this.record(rememberRoom(this.env.DB, room, Date.now()));
@@ -218,11 +225,12 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
       attachment.pub = attachment.who.pub;
       attachment.name = attachment.who.name;
       ws.serializeAttachment(attachment);
-      // A player who changed their name since: the room takes the new one.
+      // A player who changed their name or picture since: the room takes the new one.
       const renamed = rename(room, attachment.pub, attachment.name);
-      if (renamed) await this.store(renamed);
+      const changed = repicture(renamed ?? room, attachment.pub, attachment.who.avatar) ?? renamed;
+      if (changed) await this.store(changed);
       // The newcomer gets the room; the others learn they're here.
-      this.broadcast(renamed ?? room);
+      this.broadcast(changed ?? room);
       // A player gets the chat so far.
       const seat = seatOf(room, attachment.pub);
       if (canChat(room, seat)) send(ws, chatFor(await this.loadChat(room), seat));
@@ -238,6 +246,9 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     }
 
     const outcome = handle(room, attachment.pub, request, this.deps(), attachment.name);
+    // Taking a seat brings the account's picture to it.
+    const pictured = outcome.changed && outcome.room ? repicture(outcome.room, attachment.pub, attachment.who.avatar) : null;
+    if (pictured) outcome.room = pictured;
     if (outcome.changed) {
       await this.store(outcome.room);
       // A game begun with only some of the seats, or in a new order: the chat follows its seats.

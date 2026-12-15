@@ -93,7 +93,7 @@ function PastRow({ game, now }: { game: PastGame; now: number }): React.ReactEle
   const outcome = OUTCOME[game.outcome];
   return (
     <div className={`row row--past row--${outcome.tone}`}>
-      <Monogram name={game.opponent} size="sm" />
+      <Monogram name={game.opponent} avatar={game.opponentAvatar} size="sm" />
       <span className="row__name">
         {name ? (
           <>
@@ -132,7 +132,7 @@ function PastTableRow({ game, table, now }: { game: PastGame; table: NonNullable
     .join(" · ");
   return (
     <div className={`row row--past row--table row--${outcome.tone}`} title={order}>
-      <MonogramStack names={others.map((seat) => seat.name)} size="sm" />
+      <MonogramStack names={others.map((seat) => seat.name)} avatars={others.map((seat) => seat.avatar)} size="sm" />
       <span className="row__name">
         <span className="row__table">{table.length} kişi</span> {listNames(names)}
       </span>

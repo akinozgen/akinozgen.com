@@ -266,12 +266,20 @@ function RoomGame({
     if (!many) {
       instead =
         room.you === null ? (
-          <JoinCard host={fullNames[room.host ?? them]} onJoin={api.join} open={open} />
+          <JoinCard host={fullNames[room.host ?? them]} avatar={room.seats[room.host ?? them]?.avatar} onJoin={api.join} open={open} />
         ) : (
           <InviteCard code={code} onCancel={api.cancel} open={open} />
         );
     } else if (room.you === null) {
-      instead = <JoinCard host={room.host === null ? null : fullNames[room.host]} onJoin={api.join} open={open} room={room} />;
+      instead = (
+        <JoinCard
+          host={room.host === null ? null : fullNames[room.host]}
+          avatar={room.host === null ? null : room.seats[room.host]?.avatar}
+          onJoin={api.join}
+          open={open}
+          room={room}
+        />
+      );
     } else if (room.you === room.host) {
       instead = (
         <InviteCard code={code} onCancel={api.cancel} open={open} room={room}>
@@ -720,11 +728,14 @@ function InviteCard({
 
 function JoinCard({
   host,
+  avatar,
   onJoin,
   open,
   room,
 }: {
   host: string | null;
+  /** The host's picture; missing for the letters. */
+  avatar?: string | null;
   onJoin: () => void;
   open: boolean;
   /** A table of three or four. */
@@ -733,7 +744,7 @@ function JoinCard({
   return (
     <section className="join" aria-label="Davet">
       <div className="join__who">
-        <Monogram name={host} size="lg" />
+        <Monogram name={host} avatar={avatar} size="lg" />
         <div className="join__text">
           <p className="invite__kicker">{room ? `${room.seats.length} kişilik masa` : "Davet"}</p>
           <h2 className="join__title">
@@ -869,7 +880,7 @@ function SeatList({ room }: { room: RoomInfo }): React.ReactElement {
       <ol className="seats__list">
         {room.seats.map((seat, i) => (
           <li key={i} className={`seats__seat${seat ? "" : " is-empty"}${i === room.you ? " is-you" : ""}`}>
-            <Monogram name={seat?.name ?? null} size="sm" />
+            <Monogram name={seat?.name ?? null} avatar={seat?.avatar} size="sm" />
             <span className="seats__name">{seat ? (i === room.you ? "Sen" : splitName(seat.name).base) : "Boş yer"}</span>
             {i === room.host && <span className="seats__tag">Kurdu</span>}
             {seat && i !== room.you && (

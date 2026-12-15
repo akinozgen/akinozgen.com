@@ -1,10 +1,11 @@
+import { isAvatar } from "../../../../account/src/protocol.ts";
 import { sessionUser } from "../../../../account/src/server/worker/route.ts";
 import { publicId } from "../../names.ts";
 import { newCode } from "../codes.ts";
 import { codesOf, type ErrorCode, isSecret, MAX_SUMMARY, playersOf, PROTOCOL, versionOf } from "../protocol.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { forgetRooms, historyOf, roomsOf } from "./records.ts";
-import { NAME_HEADER, PLAYER_HEADER, vapidFrom } from "./room.ts";
+import { AVATAR_HEADER, NAME_HEADER, PLAYER_HEADER, vapidFrom } from "./room.ts";
 
 export type { HarfiyenEnv } from "./env.ts";
 export { HarfiyenLobby } from "./lobby.ts";
@@ -77,6 +78,7 @@ export async function routeHarfiyen(request: Request, env: HarfiyenEnv): Promise
     const headers = new Headers(request.headers);
     headers.set(PLAYER_HEADER, user.id);
     headers.set(NAME_HEADER, encodeURIComponent(user.name ?? ""));
+    headers.set(AVATAR_HEADER, isAvatar(user.avatar) ? user.avatar : "");
     return stub.fetch(new Request(request, { headers }));
   }
 
@@ -92,7 +94,7 @@ export async function routeHarfiyen(request: Request, env: HarfiyenEnv): Promise
     if (players === null) return json({ error: "bozuk" }, 400);
     for (let attempt = 0; attempt < 4; attempt++) {
       const code = newCode(Math.random);
-      if (await roomOf(code).createInvite(code, user.id, user.name ?? "", players)) return json({ code }, 201);
+      if (await roomOf(code).createInvite(code, user.id, user.name ?? "", players, isAvatar(user.avatar) ? user.avatar : "")) return json({ code }, 201);
     }
     return json({ error: "limit" }, 503);
   }

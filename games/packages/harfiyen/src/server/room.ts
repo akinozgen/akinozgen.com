@@ -1,5 +1,6 @@
 import { type Action, activeSeats, apply, type Game, newGame, placesOf } from "../game.ts";
 import type { Lexicon } from "../lexicon.ts";
+import { isAvatar } from "../../../account/src/protocol.ts";
 import { cleanName, defaultName, displayName } from "../names.ts";
 import { makeRules, TILE_SET } from "../rules.ts";
 import { loadGame, saveGame } from "../save.ts";
@@ -38,6 +39,12 @@ export interface Room {
   seats: (string | null)[];
   /** The names the players chose, cleaned; null keeps the device's default. */
   names?: (string | null)[];
+  /**
+   * The pictures the players picked on their accounts (account AVATARS), by
+   * public id rather than seat, so they need nothing when seats move; only
+   * seated players are kept. Missing: the letter badge.
+   */
+  avatars?: Record<string, string>;
   /** Games started in this room. */
   gameNo: number;
   rematch: boolean[];
@@ -208,6 +215,30 @@ export const nameAt = (room: Room, seat: number): string | null => {
   return pub ? displayName(room.names?.[seat] ?? defaultName(pub), pub) : null;
 };
 
+/** The picture a seat's account picked; null for the letter badge (or an empty seat). */
+export const avatarAt = (room: Room, seat: number): string | null => {
+  const pub = room.seats[seat];
+  return (pub && room.avatars?.[pub]) || null;
+};
+
+/**
+ * A seated player's picture, as their account had it when their socket
+ * opened ("" or anything not in the set: none); null if it changes nothing
+ * or they have no seat. Pictures of those no longer seated go with it.
+ */
+export function repicture(room: Room, pub: string, avatar: string | undefined): Room | null {
+  if (seatOf(room, pub) === null || avatar === undefined) return null;
+  const picked = isAvatar(avatar) ? avatar : null;
+  if ((room.avatars?.[pub] ?? null) === picked) return null;
+  const avatars: Record<string, string> = {};
+  for (const seated of room.seats) {
+    const kept = seated && seated !== pub ? room.avatars?.[seated] : undefined;
+    if (seated && kept) avatars[seated] = kept;
+  }
+  if (picked) avatars[pub] = picked;
+  return { ...room, avatars };
+}
+
 /** A seated player's chosen name, as their latest hello gave it; null if it changes nothing. */
 export function rename(room: Room, pub: string, name: string | undefined): Room | null {
   const seat = seatOf(room, pub);
@@ -227,7 +258,11 @@ export function roomInfo(room: Room, pub: string | null, online: readonly boolea
     code: room.code,
     phase: room.phase,
     you: seatOf(room, pub),
-    seats: room.seats.map((seat, i) => (seat ? { name: nameAt(room, i)!, online: online[i] ?? false } : null)),
+    seats: room.seats.map((seat, i) => {
+      if (!seat) return null;
+      const avatar = avatarAt(room, i);
+      return { name: nameAt(room, i)!, online: online[i] ?? false, ...(avatar ? { avatar } : {}) };
+    }),
     host: room.phase === "waiting" ? room.host : null,
     gameNo: room.gameNo,
     rematch: [...room.rematch],
@@ -261,6 +296,7 @@ export function summaryOf(room: Room | null, code: string, pub: string): Summary
     you: seatOf(room, pub),
     turn: game && !game.over && room.phase === "playing" ? game.turn : null,
     names: room.seats.map((_, i) => nameAt(room, i)),
+    ...(room.avatars && Object.keys(room.avatars).length > 0 ? { avatars: room.seats.map((_, i) => avatarAt(room, i)) } : {}),
     scores: game ? [...game.scores] : room.seats.map(() => 0),
     winner: game?.over?.winner ?? null,
     rematch: [...room.rematch],

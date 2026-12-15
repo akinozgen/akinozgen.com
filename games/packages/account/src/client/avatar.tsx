@@ -1,4 +1,4 @@
-import type { AvatarId, User } from "../protocol.ts";
+import { type AvatarId, isAvatar, type User } from "../protocol.ts";
 import baykus from "./avatars/baykus.webp?no-inline";
 import kedi from "./avatars/kedi.webp?no-inline";
 import kirpi from "./avatars/kirpi.webp?no-inline";
@@ -29,6 +29,9 @@ export const AVATAR_LABELS: Record<AvatarId, string> = {
  * and a game's code stays as light for players who never sign in.
  */
 const URLS: Record<AvatarId, string> = { kirpi, baykus, tilki, kedi, marti };
+
+/** Where a picture is served from; null for anything not in the set (the letter badge). For other players' badges in the games. */
+export const avatarSrc = (avatar: unknown): string | null => (isAvatar(avatar) ? URLS[avatar] : null);
 
 /** A round badge: the picked picture, or the name's first letter on the account's own colour. */
 export function Avatar({ user, size = "sm" }: { user: User; size?: "sm" | "md" | "lg" }): React.ReactElement {

@@ -286,7 +286,7 @@ function Me({ user, offered }: { user: User; offered: boolean }): React.ReactEle
 
   return (
     <section className="hub-card me" aria-label="Adın">
-      <Monogram name={draft === null ? user.name : `${value} #${user.tag}`} size="lg" />
+      <Monogram name={draft === null ? user.name : `${value} #${user.tag}`} avatar={user.avatar} size="lg" />
       <div className="me__text">
         <div className={`me__name${problem ? " is-bad" : ""}`}>
           <input
@@ -521,7 +521,7 @@ function GameRow({ game, now }: { game: MyGame; now: number }): React.ReactEleme
 
   return (
     <a className={`row row--${tone}`} href={`#/oda/${game.code}`}>
-      <Monogram name={opponent} />
+      <Monogram name={opponent} avatar={opponent ? s?.avatars?.[them] : null} />
       <span className="row__name">
         {name ? (
           <>
@@ -589,7 +589,10 @@ function TableRow({ game, s, now }: { game: MyGame; s: NonNullable<MyGame["summa
   const names = sitting.map(({ name }) => splitName(name!).base);
   return (
     <a className={`row row--table row--${tone}`} href={`#/oda/${game.code}`}>
-      <MonogramStack names={sitting.length > 0 ? sitting.map(({ name }) => name) : [null]} />
+      <MonogramStack
+        names={sitting.length > 0 ? sitting.map(({ name }) => name) : [null]}
+        avatars={sitting.map(({ seat }) => s.avatars?.[seat])}
+      />
       <span className="row__name">
         <span className="row__table">{s.phase === "waiting" ? `${seats - s.names.filter((n) => n === null).length}/${seats}` : `${seats} kişi`}</span>{" "}
         {s.phase === "waiting" ? (names.length > 0 ? listNames(names) : "Davet linki") : listNames(names)}

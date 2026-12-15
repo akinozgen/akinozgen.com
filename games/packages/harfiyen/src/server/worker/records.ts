@@ -1,3 +1,4 @@
+import { isAvatar } from "../../../../account/src/protocol.ts";
 import type { History, PastGame, PastOutcome, PastSeat } from "../protocol.ts";
 import { resultStatements } from "../results.ts";
 import type { Room } from "../room.ts";
@@ -67,6 +68,8 @@ interface ResultRecord {
   code: string;
   game_no: number;
   opponent: string | null;
+  /** The opponent's account's picture now; null without one (or without the account). */
+  opponent_avatar: string | null;
   you: number;
   them: number;
   outcome: PastOutcome;
@@ -82,6 +85,7 @@ interface SeatRecord {
   game_no: number;
   seat: number;
   name: string | null;
+  avatar: string | null;
   score: number;
   place: number;
 }
@@ -98,15 +102,17 @@ export async function historyOf(db: D1Database, userId: string, limit: number): 
       .bind(userId),
     db
       .prepare(
-        `SELECT code, game_no, opponent, you, them, outcome, ended_at, players, place FROM harfiyen_results
-         WHERE user_id = ? ORDER BY ended_at DESC LIMIT ?`,
+        `SELECT r.code, r.game_no, r.opponent, u.avatar AS opponent_avatar, r.you, r.them, r.outcome, r.ended_at, r.players, r.place
+         FROM harfiyen_results r LEFT JOIN users u ON u.id = r.opponent_id
+         WHERE r.user_id = ? ORDER BY r.ended_at DESC LIMIT ?`,
       )
       .bind(userId, limit),
     db
       .prepare(
-        `SELECT s.user_id = ? AS mine, s.code, s.game_no, s.seat, s.name, s.score, s.place FROM harfiyen_result_seats s
+        `SELECT s.user_id = ? AS mine, s.code, s.game_no, s.seat, s.name, u.avatar, s.score, s.place FROM harfiyen_result_seats s
          JOIN (SELECT code, game_no FROM harfiyen_results WHERE user_id = ? AND players > 2 ORDER BY ended_at DESC LIMIT ?) r
            ON s.code = r.code AND s.game_no = r.game_no
+         LEFT JOIN users u ON u.id = s.user_id
          ORDER BY s.seat`,
       )
       .bind(userId, userId, limit),
@@ -117,7 +123,7 @@ export async function historyOf(db: D1Database, userId: string, limit: number): 
   for (const row of tables!.results as SeatRecord[]) {
     const key = `${row.code}:${row.game_no}`;
     const seats = byGame.get(key) ?? [];
-    seats[row.seat] = { name: row.name, score: row.score, place: row.place };
+    seats[row.seat] = { name: row.name, ...(isAvatar(row.avatar) ? { avatar: row.avatar } : {}), score: row.score, place: row.place };
     byGame.set(key, seats);
     if (row.mine) mine.set(key, row.seat);
   }
@@ -126,6 +132,7 @@ export async function historyOf(db: D1Database, userId: string, limit: number): 
       code: row.code,
       gameNo: row.game_no,
       opponent: row.opponent,
+      ...(isAvatar(row.opponent_avatar) ? { opponentAvatar: row.opponent_avatar } : {}),
       you: row.you,
       them: row.them,
       outcome: row.outcome,
