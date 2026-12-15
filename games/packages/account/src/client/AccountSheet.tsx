@@ -2,9 +2,9 @@ import { randomName } from "@harfiyen/engine/name-words";
 import type { User as FirebaseUser } from "firebase/auth";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { User } from "../protocol.ts";
-import { Avatar } from "./avatar.tsx";
-import { BackIcon, CloseIcon, DiceIcon, EyeIcon, GoogleMark, MailIcon, Spinner } from "./icons.tsx";
+import { AVATARS, type AvatarId, type User } from "../protocol.ts";
+import { AVATAR_LABELS, Avatar } from "./avatar.tsx";
+import { BackIcon, CloseIcon, DiceIcon, EyeIcon, GoogleMark, MailIcon, PencilIcon, Spinner } from "./icons.tsx";
 import { loadedFirebase, loadFirebase, preloadFirebase } from "./load.ts";
 import { accountMessage, MIN_PASSWORD, problemOf } from "./messages.ts";
 import { CONSENT_VERSION, MIN_AGE } from "../protocol.ts";
@@ -13,7 +13,8 @@ import { cancelConsent, clearNotice, finishSignIn, useAccount } from "./store.ts
 /**
  * The account, in a sheet over the game: signing in (Google first, or an
  * email and a password), the email check a new password account goes
- * through, and once signed in the name, signing out and deleting it all.
+ * through, and once signed in the name and picture, signing out and
+ * deleting it all.
  * Full-screen on a phone, a card in the middle elsewhere.
  */
 
@@ -743,6 +744,19 @@ function Profile({
   const [leaveProblem, setLeaveProblem] = useState<string | null>(null);
   const dropping = useRef(false);
   const ids = useId();
+  const [picking, setPicking] = useState(false);
+  /** The picture being saved; undefined while none is. */
+  const [choosing, setChoosing] = useState<AvatarId | null | undefined>(undefined);
+  const [pictureProblem, setPictureProblem] = useState<string | null>(null);
+
+  const choose = async (avatar: AvatarId | null): Promise<void> => {
+    if ((user.avatar ?? null) === avatar) return;
+    setChoosing(avatar);
+    setPictureProblem(null);
+    const error = await account.pickAvatar(avatar);
+    setChoosing(undefined);
+    if (error) setPictureProblem(accountMessage(error));
+  };
 
   const value = draft ?? user.base;
   const save = async (words: string): Promise<void> => {
@@ -777,7 +791,51 @@ function Profile({
     <div className="account-profile">
       <div className="account-card">
         <div className="account-me">
-          <Avatar user={draft === null ? user : { ...user, base: value || user.base }} size="lg" />
+          <button
+            type="button"
+            className="account-me__picture"
+            aria-label="Profil resmini değiştir"
+            title="Profil resmini değiştir"
+            aria-expanded={picking}
+            aria-controls={`${ids}-pictures`}
+            onClick={() => {
+              setPicking((open) => !open);
+              setPictureProblem(null);
+            }}
+          >
+            <Avatar user={draft === null ? user : { ...user, base: value || user.base }} size="lg" />
+            <span className="account-me__picture-edit" aria-hidden="true">
+              <PencilIcon />
+            </span>
+          </button>
+          {picking && (
+            <div className="account-pictures" id={`${ids}-pictures`} role="group" aria-label="Profil resmi">
+              {[null, ...AVATARS].map((avatar) => {
+                const on = (user.avatar ?? null) === avatar;
+                const label = avatar ? AVATAR_LABELS[avatar] : "Baş harf";
+                return (
+                  <button
+                    key={avatar ?? "harf"}
+                    type="button"
+                    className={`account-pictures__option${on ? " is-on" : ""}`}
+                    aria-label={label}
+                    title={label}
+                    aria-pressed={on}
+                    aria-busy={choosing === avatar || undefined}
+                    disabled={choosing !== undefined}
+                    onClick={() => void choose(avatar)}
+                  >
+                    <Avatar user={{ ...user, avatar }} size="md" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {pictureProblem && (
+            <p className="account-me__problem" role="alert">
+              {pictureProblem}
+            </p>
+          )}
           <div className="account-me__text">
             <div className={`account-me__name${problem ? " is-bad" : ""}`}>
               <input

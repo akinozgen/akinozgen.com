@@ -3,9 +3,11 @@ import { FIREBASE_PROJECT } from "../../config.ts";
 import {
   ACCOUNT_HEADER,
   type AccountError,
+  AVATAR_HEADER,
   CONSENT_HEADER,
   CONSENT_VERSION,
   DATA_HEADER,
+  isAvatar,
   NAME_HEADER,
   PUZZLE_GAMES,
   type PuzzleGame,
@@ -15,7 +17,7 @@ import { clearedCookie, newSessionId, newUserId, sessionCookie, sessionHash, ses
 import { googleKeys, verifyIdToken } from "../token.ts";
 import { type UserRow, userOf } from "../user.ts";
 import { finishedPlays, importedStats, importStats } from "./plays.ts";
-import { accountOf, endSession, openAccount, removeAccount, setName, startSession, userBySession } from "./store.ts";
+import { accountOf, endSession, openAccount, removeAccount, setAvatar, setName, startSession, userBySession } from "./store.ts";
 
 export { purgeIdle } from "./store.ts";
 
@@ -108,6 +110,13 @@ export async function routeAccount(request: Request, env: AccountEnv): Promise<R
     const name = asked === "" ? null : cleanName(asked);
     if (asked !== "" && name === null) return fail("ad", 400);
     const updated = await setName(env.DB, row.id, name);
+    return updated ? json({ user: userOf(updated) }) : fail("oturum", 401);
+  }
+
+  if (path === "/resim") {
+    const asked = request.headers.get(AVATAR_HEADER) ?? "";
+    if (asked !== "" && !isAvatar(asked)) return fail("resim", 400);
+    const updated = await setAvatar(env.DB, row.id, asked === "" ? null : asked);
     return updated ? json({ user: userOf(updated) }) : fail("oturum", 401);
   }
 

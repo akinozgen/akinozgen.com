@@ -381,6 +381,47 @@ describe("signed in", () => {
     expect(calls.some((call) => call.path === "ad" && !!call.headers.get("X-Hesap-Ad"))).toBe(true);
   });
 
+  it("puts a picture on the badge, and takes it off again", async () => {
+    answers.resim = (call) => {
+      const avatar = call.headers.get("X-Hesap-Resim") || null;
+      return [200, { user: { ...ME, avatar } }];
+    };
+    const sheet = await openAccount();
+    expect(within(sheet).queryByRole("group", { name: "Profil resmi" })).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Profil resmini değiştir" }));
+    const pictures = within(sheet).getByRole("group", { name: "Profil resmi" });
+    expect(within(pictures).getAllByRole("button").map((option) => option.getAttribute("aria-label"))).toEqual([
+      "Baş harf",
+      "Kirpi",
+      "Baykuş",
+      "Tilki",
+      "Kedi",
+      "Martı",
+    ]);
+    expect(within(pictures).getByRole("button", { name: "Baş harf" }).getAttribute("aria-pressed")).toBe("true");
+
+    fireEvent.click(within(pictures).getByRole("button", { name: "Tilki" }));
+    await waitFor(() => expect(within(pictures).getByRole("button", { name: "Tilki" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(calls.some((call) => call.path === "resim" && call.headers.get("X-Hesap-Resim") === "tilki")).toBe(true);
+    // The top bar's button wears it too.
+    const top = screen.getByRole("button", { name: ME.name });
+    expect(top.querySelector("img")?.getAttribute("src")).toContain("tilki");
+
+    fireEvent.click(within(pictures).getByRole("button", { name: "Baş harf" }));
+    await waitFor(() => expect(top.querySelector("img")).toBeNull());
+    expect(top.textContent).toBe("N");
+    expect(calls.some((call) => call.path === "resim" && call.headers.get("X-Hesap-Resim") === "")).toBe(true);
+  });
+
+  it("says when a picture couldn't be saved, and keeps the old one", async () => {
+    answers.resim = () => [400, { error: "resim" }];
+    const sheet = await openAccount();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Profil resmini değiştir" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Kedi" }));
+    expect((await within(sheet).findByRole("alert")).textContent).toContain("Bu resim seçilemiyor");
+    expect(within(sheet).getByRole("button", { name: "Baş harf" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("signs out through /cikis", async () => {
     const sheet = await openAccount();
     fireEvent.click(within(sheet).getByRole("button", { name: "Çıkış yap" }));

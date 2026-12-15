@@ -151,6 +151,15 @@ describe("accounts", () => {
     expect(user.chosen).toBeNull();
     expect(userOf({ ...row, name: "Akın" })).toMatchObject({ base: "Akın", chosen: "Akın", name: `Akın #${user.tag}` });
   });
+
+  it("show a picture only from the set, the letter otherwise", () => {
+    const row = { id: newUserId(), firebase_uid: "u", email: null, provider: "google.com", name: null, created_at: 1, seen_at: 1 };
+    expect(userOf(row).avatar).toBeNull();
+    expect(userOf({ ...row, avatar: null }).avatar).toBeNull();
+    expect(userOf({ ...row, avatar: "tilki" }).avatar).toBe("tilki");
+    // One taken out of the set later, or anything else in the column, shows the letter.
+    expect(userOf({ ...row, avatar: "ejderha" }).avatar).toBeNull();
+  });
 });
 
 describe("the origin check", () => {

@@ -1,4 +1,9 @@
-import type { User } from "../protocol.ts";
+import type { AvatarId, User } from "../protocol.ts";
+import baykus from "./avatars/baykus.webp?no-inline";
+import kedi from "./avatars/kedi.webp?no-inline";
+import kirpi from "./avatars/kirpi.webp?no-inline";
+import marti from "./avatars/marti.webp?no-inline";
+import tilki from "./avatars/tilki.webp?no-inline";
 
 /** The account's colour, from its number, so a new name keeps it: the same hash harfiyen colours a player's badge with. */
 export function hueOf(tag: string): number {
@@ -10,8 +15,26 @@ export function hueOf(tag: string): number {
 /** The first letter of the name's words. */
 export const initialOf = (user: User): string => ([...user.base.trim()][0] ?? "?").toLocaleUpperCase("tr");
 
-/** A round badge: the name's first letter on the account's own colour. */
-export function Avatar({ user, size = "sm" }: { user: User; size?: "sm" | "lg" }): React.ReactElement {
+/** What each picture shows, for the picker's labels. */
+export const AVATAR_LABELS: Record<AvatarId, string> = {
+  kirpi: "Kirpi",
+  baykus: "Baykuş",
+  tilki: "Tilki",
+  kedi: "Kedi",
+  marti: "Martı",
+};
+
+/**
+ * Their own files, not inlined: a page fetches only the picture it shows,
+ * and a game's code stays as light for players who never sign in.
+ */
+const URLS: Record<AvatarId, string> = { kirpi, baykus, tilki, kedi, marti };
+
+/** A round badge: the picked picture, or the name's first letter on the account's own colour. */
+export function Avatar({ user, size = "sm" }: { user: User; size?: "sm" | "md" | "lg" }): React.ReactElement {
+  // A picture taken out of the set since this user was cached shows the letter.
+  const picture = user.avatar ? URLS[user.avatar] : undefined;
+  if (picture) return <img className={`account-avatar account-avatar--pic account-avatar--${size}`} src={picture} alt="" draggable={false} />;
   return (
     <span
       className={`account-avatar account-avatar--${size}`}

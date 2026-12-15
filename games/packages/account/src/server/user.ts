@@ -1,5 +1,5 @@
 import { defaultName, displayName, nameTag } from "../../../harfiyen/src/names.ts";
-import type { User } from "../protocol.ts";
+import { isAvatar, type User } from "../protocol.ts";
 
 /** An account as the database keeps it. */
 export interface UserRow {
@@ -10,6 +10,8 @@ export interface UserRow {
   provider: string;
   /** The player's own words; null keeps the default. */
   name: string | null;
+  /** The picked picture (one of AVATARS); null shows the letter. Missing before migration 0006. */
+  avatar?: string | null;
   created_at: number;
   seen_at: number;
   /** When the player agreed to the notice, and which version; null for accounts from before consent was asked. */
@@ -25,6 +27,7 @@ export function userOf(row: UserRow): User {
     base,
     tag: nameTag(row.id),
     chosen: row.name,
+    avatar: isAvatar(row.avatar) ? row.avatar : null,
     email: row.email,
     provider: row.provider,
     createdAt: row.created_at,

@@ -1,7 +1,7 @@
 import type { User as FirebaseUser } from "firebase/auth";
 import { useMemo, useSyncExternalStore } from "react";
-import type { User } from "../protocol.ts";
-import { type ApiError, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
+import type { AvatarId, User } from "../protocol.ts";
+import { type ApiError, chooseAvatar, deleteAccount, endSession, exchangeToken, fetchMe, renameAccount } from "./api.ts";
 import { type FirebaseKit, loadedFirebase, loadFirebase } from "./load.ts";
 import { accountMessage, errorCode, firebaseMessage, OFFLINE, problemOf } from "./messages.ts";
 import { cachedUser, cacheUser, takeRedirect } from "./storage.ts";
@@ -28,6 +28,7 @@ export interface Account extends AccountState {
   refresh: () => Promise<void>;
   signOut: () => Promise<ApiError | null>;
   rename: (words: string) => Promise<ApiError | null>;
+  pickAvatar: (avatar: AvatarId | null) => Promise<ApiError | null>;
   remove: () => Promise<ApiError | null>;
 }
 
@@ -188,6 +189,14 @@ export async function rename(words: string): Promise<ApiError | null> {
   return reply.ok ? null : reply.error;
 }
 
+/** A picture instead of the letter badge; null puts the letter back. */
+export async function pickAvatar(avatar: AvatarId | null): Promise<ApiError | null> {
+  const reply = await chooseAvatar(avatar);
+  if (reply.ok) changed(() => signedIn(reply.data.user));
+  else if (reply.error === "oturum") changed(signedOut);
+  return reply.ok ? null : reply.error;
+}
+
 /** Deletes the account on the site's side; Firebase's half is the caller's (see AccountSheet). */
 export async function remove(): Promise<ApiError | null> {
   const reply = await deleteAccount();
@@ -211,7 +220,7 @@ const snapshot = (): AccountState => state;
 /** The account, for any component: who is signed in, and what can be done about it. */
 export function useAccount(): Account {
   const current = useSyncExternalStore(subscribe, snapshot, snapshot);
-  return useMemo(() => ({ ...current, refresh, signOut, rename, remove }), [current]);
+  return useMemo(() => ({ ...current, refresh, signOut, rename, pickAvatar, remove }), [current]);
 }
 
 /** Forgets everything, for tests that start each case afresh. */

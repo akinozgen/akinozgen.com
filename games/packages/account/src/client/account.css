@@ -76,6 +76,12 @@
   font-size: 14px;
 }
 
+.account-avatar--md {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
 .account-avatar--lg {
   width: 64px;
   height: 64px;
@@ -86,14 +92,22 @@
     0 4px 12px hsl(var(--account-hue) 50% 30% / 24%);
 }
 
+/* A picked picture fills the same circle; it brings its own colours, the same in either theme. */
+.account-avatar--pic {
+  display: block;
+  object-fit: cover;
+  background: var(--account-well);
+  user-select: none;
+}
+
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .account-avatar {
+  :root:not([data-theme="light"]) .account-avatar:not(.account-avatar--pic) {
     color: #0d1118;
     background: linear-gradient(150deg, hsl(var(--account-hue) 62% 70%), hsl(calc(var(--account-hue) + 28) 52% 56%));
   }
 }
 
-:root[data-theme="dark"] .account-avatar {
+:root[data-theme="dark"] .account-avatar:not(.account-avatar--pic) {
   color: #0d1118;
   background: linear-gradient(150deg, hsl(var(--account-hue) 62% 70%), hsl(calc(var(--account-hue) + 28) 52% 56%));
 }
@@ -617,6 +631,108 @@
   text-align: center;
 }
 
+/* The badge opens the pictures; a small pencil says it does. */
+.account-me__picture {
+  position: relative;
+  display: block;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.account-me__picture:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.account-me__picture-edit {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--accent);
+  background: var(--account-raised);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--panel-line), 0 1px 3px rgb(0 0 0 / 14%);
+  transition: background 150ms ease;
+}
+
+.account-me__picture:hover .account-me__picture-edit,
+.account-me__picture[aria-expanded="true"] .account-me__picture-edit {
+  background: color-mix(in srgb, var(--accent) 14%, var(--account-raised));
+}
+
+.account-me__picture-edit svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The choices: the letter, then the pictures; the one in use ringed in the accent. */
+.account-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 0 2px;
+  animation: account-fade 160ms ease;
+}
+
+.account-pictures__option {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--panel-line);
+  cursor: pointer;
+  transition:
+    box-shadow 150ms ease,
+    transform 150ms ease,
+    opacity 150ms ease;
+}
+
+.account-pictures__option:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.account-pictures__option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.account-pictures__option.is-on {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}
+
+.account-pictures__option:disabled {
+  cursor: default;
+}
+
+.account-pictures__option:disabled:not([aria-busy="true"]):not(.is-on) {
+  opacity: 0.5;
+}
+
+.account-pictures__option[aria-busy="true"] {
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 .account-me__text {
   display: flex;
   flex-direction: column;
@@ -847,6 +963,21 @@
     font-size: 24px;
   }
 
+  .account-pictures {
+    gap: 6px;
+  }
+
+  .account-pictures__option {
+    width: 44px;
+    height: 44px;
+  }
+
+  .account-pictures .account-avatar--md {
+    width: 38px;
+    height: 38px;
+    font-size: 16px;
+  }
+
   .account-me__name {
     font-size: 19px;
   }
@@ -889,8 +1020,13 @@
     animation: none;
   }
 
-  .account-me__dice {
+  .account-me__dice,
+  .account-pictures__option {
     transition: none;
+  }
+
+  .account-pictures {
+    animation: none;
   }
 }
 

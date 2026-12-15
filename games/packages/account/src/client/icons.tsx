@@ -58,6 +58,14 @@ export function BackIcon(): React.ReactElement {
   );
 }
 
+export function PencilIcon(): React.ReactElement {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M14.5 5.5l4 4M4.5 19.5l1-4.2L15.8 5a1.9 1.9 0 0 1 2.7 0l.5.5a1.9 1.9 0 0 1 0 2.7L8.7 18.5z" />
+    </svg>
+  );
+}
+
 export function Spinner(): React.ReactElement {
   return <span className="account-spinner" aria-hidden="true" />;
 }

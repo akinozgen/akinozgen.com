@@ -56,6 +56,8 @@ export function accountMessage(error: ApiError): string {
       return "Oturumun kapanmış. Yeniden giriş yap.";
     case "ad":
       return "Bu ad kullanılamaz.";
+    case "resim":
+      return "Bu resim seçilemiyor. Sayfayı yenileyip yeniden dene.";
     case "dogrulanmadi":
       return "E-posta adresin henüz doğrulanmamış.";
     case "onay":

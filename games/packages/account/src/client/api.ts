@@ -1,7 +1,7 @@
-import { ACCOUNT_HEADER, type AccountError, CONSENT_HEADER, CONSENT_VERSION, NAME_HEADER, type User } from "../protocol.ts";
+import { ACCOUNT_HEADER, type AccountError, AVATAR_HEADER, type AvatarId, CONSENT_HEADER, CONSENT_VERSION, NAME_HEADER, type User } from "../protocol.ts";
 
 /**
- * The account API from the page (see protocol.ts): five GETs, each with the
+ * The account API from the page (see protocol.ts): six GETs, each with the
  * header that marks it as the site's own, the cookie sent along and nothing
  * cached. Every call answers with a value, never a throw: what the server
  * said, or why there was no answer.
@@ -13,7 +13,7 @@ export type ApiError = AccountError | "ag";
 export type ApiReply<T> = { ok: true; data: T } | { ok: false; error: ApiError; status: number };
 
 const BASE = "/api/hesap";
-const ERRORS: readonly AccountError[] = ["oturum", "token", "eski", "dogrulanmadi", "onay", "ad", "koken", "yok"];
+const ERRORS: readonly AccountError[] = ["oturum", "token", "eski", "dogrulanmadi", "onay", "ad", "resim", "koken", "yok"];
 
 async function call<T>(
   path: string,
@@ -74,6 +74,10 @@ export const endSession = (): Promise<ApiReply<{ ok: true }>> => call("cikis", d
 /** New words for the account's name; an empty string puts the default back. In a header, so names stay out of request logs. */
 export const renameAccount = (words: string): Promise<ApiReply<{ user: User }>> =>
   call("ad", withUser, { [NAME_HEADER]: encodeURIComponent(words) });
+
+/** A picture for the account; null puts the letter badge back. */
+export const chooseAvatar = (avatar: AvatarId | null): Promise<ApiReply<{ user: User }>> =>
+  call("resim", withUser, { [AVATAR_HEADER]: avatar ?? "" });
 
 /** Deletes the account and everything it holds, and ends the session. */
 export const deleteAccount = (): Promise<ApiReply<{ ok: true }>> => call("sil", done);

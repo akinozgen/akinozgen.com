@@ -14,6 +14,8 @@
  *   GET /api/hesap/cikis                   → {ok: true}, the cookie cleared
  *   GET /api/hesap/ad      X-Hesap-Ad: <name, URI-encoded>
  *                                          → {user}; an empty name puts the default back
+ *   GET /api/hesap/resim   X-Hesap-Resim: <one of AVATARS>
+ *                                          → {user}; empty puts the letter badge back
  *   GET /api/hesap/sil                     → {ok: true}: the account and all it holds are gone
  *   GET /api/hesap/kayitlar?oyun=<game>    → {plays: PlayRecord[], imported: Imported | null}
  *                                            the account's finished puzzles in one game, newest first
@@ -34,6 +36,8 @@
 export const ACCOUNT_HEADER = "X-Hesap";
 /** The header a new name travels in. */
 export const NAME_HEADER = "X-Hesap-Ad";
+/** The header a chosen picture travels in. */
+export const AVATAR_HEADER = "X-Hesap-Resim";
 /** The header a device's stats travel in, to be imported. */
 export const DATA_HEADER = "X-Hesap-Veri";
 /** The header that carries a new player's consent: the version of the privacy notice they read. */
@@ -62,6 +66,16 @@ export interface Imported<Stats = unknown> {
   importedAt: number;
 }
 
+/**
+ * The pictures a player can pick instead of the letter badge: the animals
+ * the default names are drawn from. The images live with the account's page
+ * code (client/avatars/); an id dropped from here falls back to the letter.
+ */
+export const AVATARS = ["kirpi", "baykus", "tilki", "kedi", "marti"] as const;
+export type AvatarId = (typeof AVATARS)[number];
+
+export const isAvatar = (value: unknown): value is AvatarId => (AVATARS as readonly unknown[]).includes(value);
+
 export interface User {
   /** As others see it: "Neşeli Kirpi #4821". */
   name: string;
@@ -71,6 +85,8 @@ export interface User {
   tag: string;
   /** The player's own words; null while the default stands. */
   chosen: string | null;
+  /** The picked picture; null (or missing, from a page cached before pictures) shows the letter. */
+  avatar?: AvatarId | null;
   email: string | null;
   /** How they signed in: "google.com" or "password". */
   provider: string;
@@ -90,6 +106,8 @@ export type AccountError =
   | "onay"
   /** A name that isn't fit to show. */
   | "ad"
+  /** A picture that isn't one of AVATARS. */
+  | "resim"
   /** Not from a page of this site, or without the header. */
   | "koken"
   | "yok";

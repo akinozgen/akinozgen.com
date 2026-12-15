@@ -65,6 +65,11 @@ export async function endSession(db: D1Database, hash: string): Promise<void> {
   await db.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(hash).run();
 }
 
+/** The picked picture, or null for the letter; the account as it now is. */
+export async function setAvatar(db: D1Database, userId: string, avatar: string | null): Promise<UserRow | null> {
+  return db.prepare("UPDATE users SET avatar = ? WHERE id = ? RETURNING *").bind(avatar, userId).first<UserRow>();
+}
+
 export async function setName(db: D1Database, userId: string, name: string | null): Promise<UserRow | null> {
   return db.prepare("UPDATE users SET name = ? WHERE id = ? RETURNING *").bind(name, userId).first<UserRow>();
 }
