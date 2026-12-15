@@ -631,54 +631,6 @@
   text-align: center;
 }
 
-/* The badge opens the pictures; a small pencil says it does. */
-.account-me__picture {
-  position: relative;
-  display: block;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  cursor: pointer;
-}
-
-.account-me__picture:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.account-me__picture-edit {
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  color: var(--accent);
-  background: var(--account-raised);
-  border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--panel-line), 0 1px 3px rgb(0 0 0 / 14%);
-  transition: background 150ms ease;
-}
-
-.account-me__picture:hover .account-me__picture-edit,
-.account-me__picture[aria-expanded="true"] .account-me__picture-edit {
-  background: color-mix(in srgb, var(--accent) 14%, var(--account-raised));
-}
-
-.account-me__picture-edit svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* The choices: the letter, then the pictures; the one in use ringed in the accent. */
 .account-pictures {
   display: flex;
@@ -686,7 +638,6 @@
   justify-content: center;
   gap: 8px;
   padding: 4px 0 2px;
-  animation: account-fade 160ms ease;
 }
 
 .account-pictures__option {
@@ -1023,10 +974,6 @@
   .account-me__dice,
   .account-pictures__option {
     transition: none;
-  }
-
-  .account-pictures {
-    animation: none;
   }
 }
 

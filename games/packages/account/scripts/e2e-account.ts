@@ -1,7 +1,8 @@
 /**
  * The account API end to end, against a running Worker (the dev one by
  * default), with a real Firebase token: a throwaway email-and-password user
- * is made through Firebase's REST API, signed in here, renamed, signed out,
+ * is made through Firebase's REST API, signed in here, renamed, given a
+ * picture, signed out,
  * deleted — and then deleted from Firebase too.
  *
  *   pnpm --filter @harfiyen/engine dev:mp      # the dev Worker, which serves /api/hesap
@@ -72,6 +73,13 @@ try {
     check(renamed.body.user?.name === `Deneme Oyuncu #${first.body.user.tag}`, `renamed: ${renamed.body.user?.name}`);
     check((await call("ad", cookie, { "X-Hesap-Ad": encodeURIComponent("Orospu") })).body.error === "ad", "a rude name is turned away");
     check((await call("ad", cookie, { "X-Hesap-Ad": "" })).body.user?.chosen === null, "an empty name puts the default back");
+
+    // A picture from the set stays with the account; anything else is turned away, and empty puts the letter back.
+    check(me.body.user?.avatar === null, "no picture to begin with");
+    check((await call("resim", cookie, { "X-Hesap-Resim": "tilki" })).body.user?.avatar === "tilki", "picked the fox");
+    check((await call("ben", cookie)).body.user?.avatar === "tilki", "the fox is still there on the next visit");
+    check((await call("resim", cookie, { "X-Hesap-Resim": "ejderha" })).body.error === "resim", "a picture not in the set is turned away");
+    check((await call("resim", cookie, { "X-Hesap-Resim": "" })).body.user?.avatar === null, "empty puts the letter back");
 
     // A device's stats are imported once per game, and come back with the (empty) record.
     const stats = { played: 12, won: 9, streak: 3 };

@@ -387,8 +387,6 @@ describe("signed in", () => {
       return [200, { user: { ...ME, avatar } }];
     };
     const sheet = await openAccount();
-    expect(within(sheet).queryByRole("group", { name: "Profil resmi" })).toBeNull();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Profil resmini değiştir" }));
     const pictures = within(sheet).getByRole("group", { name: "Profil resmi" });
     expect(within(pictures).getAllByRole("button").map((option) => option.getAttribute("aria-label"))).toEqual([
       "Baş harf",
@@ -416,7 +414,6 @@ describe("signed in", () => {
   it("says when a picture couldn't be saved, and keeps the old one", async () => {
     answers.resim = () => [400, { error: "resim" }];
     const sheet = await openAccount();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Profil resmini değiştir" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Kedi" }));
     expect((await within(sheet).findByRole("alert")).textContent).toContain("Bu resim seçilemiyor");
     expect(within(sheet).getByRole("button", { name: "Baş harf" }).getAttribute("aria-pressed")).toBe("true");
