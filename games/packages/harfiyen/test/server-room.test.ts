@@ -21,6 +21,7 @@ import {
   skipVotes,
   stateFor,
   summaryOf,
+  targetsFor,
 } from "../src/server/room.ts";
 import { leftWith, resultRows, resultStatements } from "../src/server/results.ts";
 import { SKIP_AFTER } from "../src/server/protocol.ts";
@@ -216,6 +217,59 @@ describe("notices", () => {
     expect(handle(saved.room!, A, { t: "push", sub }, d).changed).toBe(false);
     expect(handle(saved.room!, A, { t: "push", sub: null }, d).room!.push![seat]).toBeNull();
     expect(handle(saved.room!, C, { t: "push", sub }, d).changed).toBe(false);
+  });
+
+  it("keeps each seat's phone token next to its subscription, writing only when it changes", () => {
+    const d = deps();
+    const room = createMatched("Q9TR4K", [A, B], d);
+    const seat = room.seats.indexOf(A);
+    const withSub = handle(room, A, { t: "push", sub }, d).room!;
+    const saved = handle(withSub, A, { t: "fcm", token: "tok-a" }, d);
+    expect(saved).toMatchObject({ changed: true, broadcast: false });
+    expect(saved.room!.fcm![seat]).toBe("tok-a");
+    expect(saved.room!.fcm![1 - seat]).toBeNull();
+    // Neither overwrites the other.
+    expect(saved.room!.push![seat]).toEqual(sub);
+    expect(handle(saved.room!, A, { t: "fcm", token: "tok-a" }, d).changed).toBe(false);
+    const cleared = handle(saved.room!, A, { t: "fcm", token: null }, d).room!;
+    expect(cleared.fcm![seat]).toBeNull();
+    expect(cleared.push![seat]).toEqual(sub);
+    const unsub = handle(saved.room!, A, { t: "push", sub: null }, d).room!;
+    expect(unsub.fcm![seat]).toBe("tok-a");
+    // Someone with no seat has nothing to register.
+    expect(handle(saved.room!, C, { t: "fcm", token: "tok-c" }, d).changed).toBe(false);
+  });
+
+  it("follows the seat when the table is drawn, and says nothing about it to others", () => {
+    const d = deps("fcm-reseat");
+    let room = handle(createInvite("K7Q2XM", A, d, undefined, 4), B, { t: "join" }, d, "Bora").room!;
+    room = handle(room, A, { t: "fcm", token: "tok-a" }, d).room!;
+    room = handle(room, B, { t: "fcm", token: "tok-b" }, d).room!;
+    const started = handle(room, A, { t: "start" }, d);
+    const begun = started.room!;
+    expect(begun.seats).toHaveLength(2);
+    expect(begun.fcm![begun.seats.indexOf(A)]).toBe("tok-a");
+    expect(begun.fcm![begun.seats.indexOf(B)]).toBe("tok-b");
+    // Nothing of a token leaves the room.
+    expect(JSON.stringify(stateFor(begun, A, [true, true]))).not.toContain("tok-");
+  });
+
+  it("go to a browser and a phone each, and to neither without its key", () => {
+    const d = deps();
+    let room = createMatched("Q9TR4K", [A, B], d);
+    const seat = room.seats.indexOf(A);
+    const other = 1 - seat;
+    room = handle(room, A, { t: "push", sub }, d).room!;
+    room = handle(room, A, { t: "fcm", token: "tok-a" }, d).room!;
+    expect(targetsFor(room, seat, { vapid: true, fcm: true })).toEqual({ push: sub, fcm: "tok-a" });
+    expect(targetsFor(room, seat, { vapid: true, fcm: false })).toEqual({ push: sub, fcm: null });
+    expect(targetsFor(room, seat, { vapid: false, fcm: true })).toEqual({ push: null, fcm: "tok-a" });
+    expect(targetsFor(room, seat, { vapid: false, fcm: false })).toEqual({ push: null, fcm: null });
+    // A seat that registered nothing, and a room from before phone tokens.
+    expect(targetsFor(room, other, { vapid: true, fcm: true })).toEqual({ push: null, fcm: null });
+    const old = { ...createMatched("Q9TR4K", [A, B], d) };
+    expect(old.fcm).toBeUndefined();
+    expect(targetsFor(old, 0, { vapid: true, fcm: true })).toEqual({ push: null, fcm: null });
   });
 
   it("tell the host their invitation was taken", () => {
@@ -431,12 +485,15 @@ describe("a room for three or four", () => {
     const sub = { endpoint: "https://push.example.com/b", keys: { p256dh: "x".repeat(87), auth: "y".repeat(22) } };
     let room = handle(createInvite("K7Q2XM", A, d, undefined, 3), B, { t: "join" }, d, "Bora").room!;
     room = handle(room, B, { t: "push", sub }, d).room!;
+    room = handle(room, B, { t: "fcm", token: "tok-b" }, d).room!;
+    expect(room.fcm![room.seats.indexOf(B)]).toBe("tok-b");
     const seat = room.seats.indexOf(B);
     const left = handle(room, B, { t: "leave" }, d);
     expect(left).toMatchObject({ changed: true, broadcast: true });
     expect(left.room!.seats[seat]).toBeNull();
     expect(left.room!.names![seat]).toBeNull();
     expect(left.room!.push![seat]).toBeNull();
+    expect(left.room!.fcm![seat]).toBeNull();
     expect(handle(left.room!, A, { t: "leave" }, d).changed).toBe(false);
     expect(handle(left.room!, C, { t: "leave" }, d).changed).toBe(false);
     const playing = createMatched("Q9TR4K", [A, B, C], d);

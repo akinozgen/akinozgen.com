@@ -209,6 +209,16 @@ async function invitationAndGame(): Promise<void> {
   await nudger.until((m) => m.t === "room" && m.room.nudges[m.room.you!] === 4, "a nudge counted", 5000, sent);
   check(true, "a nudge shakes the other player, four left");
 
+  // Phone notices: the capability is a plain GET (404 without the key), and a token is taken and cleared without an error or a broadcast.
+  const fcmAnswer = (await get("fcm", null)).status;
+  check(fcmAnswer === 404 || fcmAnswer === 200, `GET /fcm → 404 without a key, 200 with one (got ${fcmAnswer})`);
+  const quiet = a.messages.length;
+  a.send({ t: "fcm", token: "e2e-token:APA91b_x.y-z" });
+  a.send({ t: "fcm", token: null });
+  a.send({ t: "fcm", token: "not a token" });
+  await a.until((m) => m.t === "error", "a bad token is turned away", 5000, quiet);
+  check(a.messages.slice(quiet).filter((m) => m.t === "error").length === 1, "a good token and its removal pass in silence, a bad one is refused");
+
   // The chat opens with the game; a line reaches both players, its rude word starred.
   check(a.messages.some((m) => m.t === "chat") && b.messages.some((m) => m.t === "chat"), "the chat opens with the game");
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

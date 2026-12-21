@@ -37,6 +37,12 @@ describe("room requests", () => {
     expect(room({ t: "push", sub: null })).toEqual({ t: "push", sub: null });
     expect(room({ t: "push", sub: { ...sub, endpoint: "http://evil.example" } })).toBeNull();
     expect(room({ t: "push" })).toBeNull();
+
+    expect(room({ t: "fcm", token: "cK3_x:APA91b-Hf.9", extra: 1 })).toEqual({ t: "fcm", token: "cK3_x:APA91b-Hf.9" });
+    expect(room({ t: "fcm", token: "a".repeat(512) })).toEqual({ t: "fcm", token: "a".repeat(512) });
+    expect(room({ t: "fcm", token: null })).toEqual({ t: "fcm", token: null });
+    for (const token of ["", "a".repeat(513), "with space", "semi;colon", "ş", 7, {}, undefined]) expect(room({ t: "fcm", token })).toBeNull();
+    expect(room({ t: "fcm" })).toBeNull();
   });
 
   it("turn away anything else", () => {

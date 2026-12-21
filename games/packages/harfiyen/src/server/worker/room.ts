@@ -21,7 +21,9 @@ import {
   seatOf,
   stateFor,
   summaryOf,
+  targetsFor,
 } from "../room.ts";
+import { type Fcm, fcmSender, parseServiceAccount } from "../fcm.ts";
 import { type Notice, type PushSub, pushRequest, vapidKeys } from "../webpush.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { leftWith } from "../results.ts";
@@ -37,6 +39,14 @@ export function vapidFrom(env: HarfiyenEnv): Promise<{ privateKey: CryptoKey; pu
   if (!env.HARFIYEN_VAPID) return null;
   vapid ??= vapidKeys(JSON.parse(env.HARFIYEN_VAPID) as JsonWebKey);
   return vapid;
+}
+
+let fcm: Fcm | null = null;
+/** The FCM sender, made once per isolate (and so keeping its access token) from the secret; null without a usable one. */
+export function fcmFrom(env: HarfiyenEnv): Fcm | null {
+  if (!parseServiceAccount(env.HARFIYEN_FCM)) return null;
+  fcm ??= fcmSender(env.HARFIYEN_FCM!, { fetch: (input, init) => fetch(input, init), now: () => Date.now() });
+  return fcm;
 }
 
 /** The headers the router hands a room the signed-in account in; a browser's own are never passed on. */
@@ -321,12 +331,11 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     let next = result.chat;
     for (let other = 0; other < room.seats.length; other++) {
       if (other === seat) continue;
-      const sub = room.push?.[other];
       const away = !sockets.some((to) => to.seat === other);
-      if (away && sub && this.env.HARFIYEN_VAPID && pushDue(next, other, now)) {
+      if (away && this.reachable(room, other) && pushDue(next, other, now)) {
         next = pushed(next, other, now);
         const notice = { title: nameAt(room, seat) ?? "Rakibin", body: result.line.text, url: `#/oda/${room.code}`, tag: `${room.code}:sohbet` };
-        this.ctx.waitUntil(this.push(other, sub, notice));
+        this.deliver(room, other, notice);
       }
     }
     await this.storeChat(next);
@@ -379,20 +388,48 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
     const target = room.seats[seat];
     const sockets = this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment).pub === target);
     for (const ws of sockets) send(ws, { t: "nudge", from });
-    const sub = room.push?.[seat];
-    if (sockets.length === 0 && sub && this.env.HARFIYEN_VAPID) {
+    if (sockets.length === 0 && this.reachable(room, seat)) {
       const notice = { title: "Dürtüldün", body: `${nameAt(room, from) ?? "Rakibin"} seni dürttü. Sıra sende.`, url: `#/oda/${room.code}`, tag: room.code };
-      this.ctx.waitUntil(this.push(seat, sub, notice));
+      this.deliver(room, seat, notice);
     }
   }
 
   /** Tells the players who aren't here what changed, by push, if they asked for notices. */
   private notify(before: Room, after: Room): void {
-    if (!this.env.HARFIYEN_VAPID) return;
     const online = this.online(after);
     for (const { seat, notice } of noticesFor(before, after)) {
-      const sub = after.push?.[seat];
-      if (sub && !online[seat]) this.ctx.waitUntil(this.push(seat, sub, notice));
+      if (!online[seat]) this.deliver(after, seat, notice);
+    }
+  }
+
+  private targets(room: Room, seat: number): ReturnType<typeof targetsFor> {
+    return targetsFor(room, seat, { vapid: !!this.env.HARFIYEN_VAPID, fcm: fcmFrom(this.env) !== null });
+  }
+
+  /** Whether a notice to `seat` has anywhere to go. */
+  private reachable(room: Room, seat: number): boolean {
+    const to = this.targets(room, seat);
+    return to.push !== null || to.fcm !== null;
+  }
+
+  /** The notice to every place `seat` asked for notices: its browser and its phone are told independently. */
+  private deliver(room: Room, seat: number, notice: Notice): void {
+    const to = this.targets(room, seat);
+    if (to.push) this.ctx.waitUntil(this.push(seat, to.push, notice));
+    if (to.fcm) this.ctx.waitUntil(this.sendFcm(seat, to.fcm, notice));
+  }
+
+  private async sendFcm(seat: number, token: string, notice: Notice): Promise<void> {
+    const sender = fcmFrom(this.env);
+    if (!sender) return;
+    // Gone for good: the app was uninstalled or its token replaced.
+    if ((await sender.send(token, notice)) === "gone") {
+      const room = await this.load();
+      if (room?.fcm?.[seat] === token) {
+        const next = [...room.fcm];
+        next[seat] = null;
+        await this.store({ ...room, fcm: next });
+      }
     }
   }
 

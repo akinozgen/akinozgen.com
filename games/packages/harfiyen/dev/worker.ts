@@ -9,7 +9,7 @@
  */
 import words from "../data/kelimeler.txt";
 import { type HarfiyenEnv, provideWords, routeHarfiyen } from "../src/server/worker/route.ts";
-import { pushSelfTest } from "./selftest.ts";
+import { fcmSelfTest, pushSelfTest } from "./selftest.ts";
 import { type AccountEnv, routeAccount } from "../../account/src/server/worker/route.ts";
 
 export { HarfiyenLobby, HarfiyenRoom } from "../src/server/worker/route.ts";
@@ -22,6 +22,7 @@ export default {
     if (pathname.startsWith("/api/hesap/")) return routeAccount(request, env);
     if (pathname.startsWith("/api/harfiyen/")) return routeHarfiyen(request, env);
     if (pathname === "/__push-selftest") return pushSelfTest();
+    if (pathname === "/__fcm-selftest") return fcmSelfTest();
     return new Response("not found", { status: 404 });
   },
 } satisfies ExportedHandler<HarfiyenEnv & AccountEnv>;

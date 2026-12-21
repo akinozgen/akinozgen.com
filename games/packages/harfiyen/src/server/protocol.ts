@@ -1,4 +1,5 @@
 import type { Refusal } from "../game.ts";
+import { validFcmToken } from "./fcm.ts";
 import { type PushSub, validSub } from "./webpush.ts";
 
 export type { PushSub } from "./webpush.ts";
@@ -151,6 +152,8 @@ export type RoomRequest =
   | { t: "cancel" }
   /** Where to send this seat's notices while it's away; null to stop. Sent after each hello. */
   | { t: "push"; sub: PushSub | null }
+  /** The same for the phone app: its Firebase Cloud Messaging token, kept next to (not instead of) a browser's subscription; null to stop. */
+  | { t: "fcm"; token: string | null }
   /** Nudge the player whose turn it is: a few a game, and each player at most once every 30 s by anyone. */
   | { t: "nudge" }
   /** A chat line, as typed (or a ready phrase); the server cleans it. Seated players, once both seats are taken. */
@@ -326,6 +329,9 @@ export function parseRoomRequest(raw: string | ArrayBuffer): RoomRequest | null 
       return validSub(m.sub)
         ? { t: "push", sub: { endpoint: m.sub.endpoint, keys: { p256dh: m.sub.keys.p256dh, auth: m.sub.keys.auth } } }
         : null;
+    case "fcm":
+      if (m.token === null) return { t: "fcm", token: null };
+      return validFcmToken(m.token) ? { t: "fcm", token: m.token } : null;
     default:
       return null;
   }

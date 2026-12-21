@@ -54,6 +54,8 @@ export interface Room {
   abandoned?: boolean;
   /** Where to send each seat's notices while it's away. */
   push?: (PushSub | null)[];
+  /** Where to send each seat's notices on a phone (FCM token), whatever its browser subscription says. */
+  fcm?: (string | null)[];
   /** Nudges each seat has used this game, and when each seat was last nudged (by anyone). */
   nudged?: number[];
   nudgedAt?: number[];
@@ -115,7 +117,7 @@ const filled = <T>(values: readonly T[] | undefined, n: number, value: T): T[] =
 
 /**
  * The room with only the seats `order` names, in that order (old seat
- * numbers): their ids, names and push subscriptions move with them.
+ * numbers): their ids, names, push subscriptions and phone tokens move with them.
  */
 function reseat(room: Room, order: readonly number[]): Room {
   const pick = <T>(values: readonly T[] | undefined, value: T): T[] => order.map((seat) => values?.[seat] ?? value);
@@ -124,6 +126,7 @@ function reseat(room: Room, order: readonly number[]): Room {
     seats: pick(room.seats, null),
     names: pick(room.names, null),
     ...(room.push ? { push: pick(room.push, null) } : {}),
+    ...(room.fcm ? { fcm: pick(room.fcm, null) } : {}),
   };
 }
 
@@ -354,7 +357,9 @@ export function handle(
       names[seat] = null;
       const push = room.push ? filled(room.push, seats.length, null) : undefined;
       if (push) push[seat] = null;
-      return { room: { ...room, seats, names, ...(push ? { push } : {}), updatedAt: now }, changed: true, broadcast: true };
+      const fcm = room.fcm ? filled(room.fcm, seats.length, null) : undefined;
+      if (fcm) fcm[seat] = null;
+      return { room: { ...room, seats, names, ...(push ? { push } : {}), ...(fcm ? { fcm } : {}), updatedAt: now }, changed: true, broadcast: true };
     }
     case "start": {
       if (seat === null) return unchanged(room);
@@ -392,6 +397,13 @@ export function handle(
       if (JSON.stringify(push[seat]) === JSON.stringify(request.sub)) return unchanged(room);
       push[seat] = request.sub;
       return { room: { ...room, push }, changed: true, broadcast: false };
+    }
+    case "fcm": {
+      if (seat === null) return unchanged(room);
+      const fcm = filled(room.fcm, room.seats.length, null);
+      if (fcm[seat] === request.token) return unchanged(room);
+      fcm[seat] = request.token;
+      return { room: { ...room, fcm }, changed: true, broadcast: false };
     }
     case "rematch": {
       const game = gameOf(room);
@@ -536,6 +548,15 @@ function endFor(game: Game, seat: number, name: (seat: number) => string): strin
   if (places[seat] === 1) return `Birinciliği paylaştın, ${score}.`;
   if (firsts.length === 1) return `${name(firsts[0]!)} kazandı. ${places[seat]}. oldun, ${score}.`;
   return `${places[seat]}. oldun, ${score}.`;
+}
+
+/**
+ * Where a notice to `seat` goes: its browser subscription if the server has a
+ * VAPID key, its phone token if the server has an FCM key, each on its own.
+ * Both null when there is nowhere to send, which is every seat without keys.
+ */
+export function targetsFor(room: Room, seat: number, keys: { vapid: boolean; fcm: boolean }): { push: PushSub | null; fcm: string | null } {
+  return { push: keys.vapid ? (room.push?.[seat] ?? null) : null, fcm: keys.fcm ? (room.fcm?.[seat] ?? null) : null };
 }
 
 /**

@@ -252,6 +252,7 @@ handler) with two Durable Objects from `packages/harfiyen/src/server/worker`:
 | `WS /api/harfiyen/ws/oda/CODE` | The room: hello, join, start, leave, play, swap, pass, resign, skip, rematch, nudge, chat |
 | `WS /api/harfiyen/ws/lobi` | Looking for an opponent |
 | `GET /api/harfiyen/vapid` | The public key browsers subscribe to push with |
+| `GET /api/harfiyen/fcm` | `{"on":true}` if the phone app's notices are set up, 404 if not |
 
 Messages and their checks are in `src/server/protocol.ts`; the room's
 logic is plain functions in `src/server/room.ts`, tested without Cloudflare.
@@ -274,6 +275,20 @@ online play works and there are no notices. `GET /api/harfiyen/vapid` gives
 browsers the public half. On iPhones, Web Push reaches only a page added to
 the home screen.
 
+The phone app is told the same things through Firebase Cloud Messaging (HTTP
+v1). It sends its registration token to each of its rooms (`{ t: "fcm", token }`,
+`null` to stop); the room keeps it with the seat, next to and apart from a
+browser's subscription, and a seat with no socket open gets both. A notice is a
+data-only message (`title`, `body`, `url`, `tag`) the app shows itself. The
+Worker signs a short-lived JWT with the service account's key, swaps it at
+Google for an access token and keeps that for the life of the isolate, then
+makes one request per notice — WebCrypto only, `src/server/fcm.ts`. The key is
+the Worker secret `HARFIYEN_FCM`, the service account's JSON as downloaded;
+without it online play works and there are no phone notices.
+`GET /api/harfiyen/fcm` tells the app whether to offer them. A token Google
+reports as unregistered is dropped from the room. The protocol version is
+unchanged.
+
 A table of three or four fills from the invitation link and starts when
 full, or earlier when its host starts it with at least two seated; seats
 are drawn at the start. Nobody's turn has a clock, so one player cannot
@@ -293,7 +308,8 @@ second between lines and ten a minute.
 
 For development, `pnpm --filter @harfiyen/engine dev:mp` runs the same
 router and objects alone (`packages/harfiyen/dev`, with a development VAPID
-key in its untracked `.dev.vars`), and the game's Vite server proxies
+key in its untracked `.dev.vars`; push and phone notices are off without their
+secrets), and the game's Vite server proxies
 `/api/harfiyen` to it. `node scripts/e2e-online.ts [url]`
 (in `packages/harfiyen`) plays a whole game between two sockets, a nudge,
 the chat, a reconnect, a rematch, a lobby pairing and tables of three

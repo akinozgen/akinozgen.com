@@ -10,4 +10,6 @@ export interface HarfiyenEnv extends AccountEnv {
   HARFIYEN_MP?: string;
   /** The VAPID private key for push notices, as a JWK (a Worker secret). Without it, no notices. */
   HARFIYEN_VAPID?: string;
+  /** The Firebase service account's JSON key, for notices to the phone app (a Worker secret). Without it, none. */
+  HARFIYEN_FCM?: string;
 }
