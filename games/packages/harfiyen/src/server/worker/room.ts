@@ -23,7 +23,7 @@ import {
   summaryOf,
   targetsFor,
 } from "../room.ts";
-import { type Fcm, fcmSender, parseServiceAccount } from "../fcm.ts";
+import { type Fcm, usableSender } from "../fcm.ts";
 import { type Notice, type PushSub, pushRequest, vapidKeys } from "../webpush.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { leftWith } from "../results.ts";
@@ -41,11 +41,19 @@ export function vapidFrom(env: HarfiyenEnv): Promise<{ privateKey: CryptoKey; pu
   return vapid;
 }
 
+let fcmReady: Promise<Fcm | null> | null = null;
 let fcm: Fcm | null = null;
-/** The FCM sender, made once per isolate (and so keeping its access token) from the secret; null without a usable one. */
-export function fcmFrom(env: HarfiyenEnv): Fcm | null {
-  if (!parseServiceAccount(env.HARFIYEN_FCM)) return null;
-  fcm ??= fcmSender(env.HARFIYEN_FCM!, { fetch: (input, init) => fetch(input, init), now: () => Date.now() });
+/**
+ * The FCM sender, made once per isolate (and so keeping its key and access
+ * token) from the secret; null without a usable one, a key that can't be
+ * imported included. Settles `fcmFrom`.
+ */
+export function fcmSettled(env: HarfiyenEnv): Promise<Fcm | null> {
+  fcmReady ??= usableSender(env.HARFIYEN_FCM, { fetch: (input, init) => fetch(input, init), now: () => Date.now() }).then((sender) => (fcm = sender));
+  return fcmReady;
+}
+/** The FCM sender once `fcmSettled` has; null until then, and without a usable secret. */
+export function fcmFrom(): Fcm | null {
   return fcm;
 }
 
@@ -104,6 +112,8 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
   constructor(ctx: DurableObjectState, env: HarfiyenEnv) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+    // Whether the phone app can be told anything is known before the first message is handled.
+    ctx.blockConcurrencyWhile(async () => void (await fcmSettled(env)));
   }
 
   private deps(): Deps {
@@ -403,7 +413,7 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
   }
 
   private targets(room: Room, seat: number): ReturnType<typeof targetsFor> {
-    return targetsFor(room, seat, { vapid: !!this.env.HARFIYEN_VAPID, fcm: fcmFrom(this.env) !== null });
+    return targetsFor(room, seat, { vapid: !!this.env.HARFIYEN_VAPID, fcm: fcmFrom() !== null });
   }
 
   /** Whether a notice to `seat` has anywhere to go. */
@@ -420,7 +430,7 @@ export class HarfiyenRoom extends DurableObject<HarfiyenEnv> {
   }
 
   private async sendFcm(seat: number, token: string, notice: Notice): Promise<void> {
-    const sender = fcmFrom(this.env);
+    const sender = fcmFrom();
     if (!sender) return;
     // Gone for good: the app was uninstalled or its token replaced.
     if ((await sender.send(token, notice)) === "gone") {

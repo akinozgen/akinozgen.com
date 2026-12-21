@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, it } from "vitest";
-import { fcmMessage, fcmSender, parseServiceAccount, signedAssertion, validFcmToken } from "../src/server/fcm.ts";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { fcmMessage, fcmSender, parseServiceAccount, signedAssertion, usableSender, validFcmToken } from "../src/server/fcm.ts";
 import { fromBase64Url, toBase64Url } from "../src/server/webpush.ts";
 
 const decoder = new TextDecoder();
@@ -191,6 +191,8 @@ describe("sending", () => {
   });
 
   it("never throws: a broken network or a broken key is a notice missed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
     const down = async (): Promise<Response> => {
       throw new Error("offline");
     };
@@ -199,5 +201,123 @@ describe("sending", () => {
     const g = google();
     expect(await fcmSender(bad, { fetch: g.fetch, now: clock().now }).send("tok", notice)).toBe("failed");
     expect(g.calls).toHaveLength(0);
+  });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+const spy = () => ({ warn: vi.spyOn(console, "warn").mockImplementation(() => {}), error: vi.spyOn(console, "error").mockImplementation(() => {}) });
+const withKey = (private_key: string) => JSON.stringify({ ...JSON.parse(json), private_key });
+
+describe("a key that can't be imported", () => {
+  it("makes the sender unavailable, like no secret, and logs the cause once", async () => {
+    const log = spy();
+    const g = google();
+    const deps = { fetch: g.fetch, now: clock().now };
+    const good = JSON.parse(json).private_key as string;
+    const bad: [string, string][] = [
+      ["PKCS#1", "private_key is PKCS#1"],
+      ["escaped newlines", "escaped newlines"],
+      ["garbage", "could not be imported"],
+    ];
+    const keys = [
+      "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n",
+      good.replace(/\n/g, "\\n"),
+      "-----BEGIN PRIVATE KEY-----\n%%%not base64%%%\n-----END PRIVATE KEY-----\n",
+    ];
+    for (const [i, [, cause]] of bad.entries()) {
+      log.error.mockClear();
+      expect(await usableSender(withKey(keys[i]!), deps)).toBeNull();
+      expect(log.error).toHaveBeenCalledTimes(1);
+      const line = String(log.error.mock.calls[0]![0]);
+      expect(line).toContain(cause);
+      expect(line).not.toContain("AAAA");
+      expect(line).not.toContain(good.slice(40, 80));
+    }
+    expect(g.calls).toHaveLength(0);
+
+    // The same answer as having no secret, or one that isn't a service account.
+    expect(await usableSender(undefined, deps)).toBeNull();
+    expect(await usableSender("{", deps)).toBeNull();
+  });
+
+  it("logs once however many notices follow, and sends nothing", async () => {
+    const log = spy();
+    const g = google();
+    const fcm = fcmSender(withKey("-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----"), { fetch: g.fetch, now: clock().now });
+    expect(await fcm.ready()).toBe(false);
+    for (let i = 0; i < 3; i++) expect(await fcm.send("tok", notice)).toBe("failed");
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(g.calls).toHaveLength(0);
+  });
+
+  it("is a sender when the key imports, and keeps that import", async () => {
+    const log = spy();
+    const g = google();
+    const fcm = await usableSender(json, { fetch: g.fetch, now: clock().now });
+    expect(fcm).not.toBeNull();
+    expect(await fcm!.ready()).toBe(true);
+    expect(await fcm!.send("tok", notice)).toBe("sent");
+    expect(log.error).not.toHaveBeenCalled();
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("failed sends", () => {
+  const answer = (status: number, error: unknown) => () => Response.json({ error }, { status });
+
+  it("leave one warning with the status and Google's code, and nothing secret", async () => {
+    const log = spy();
+    const token = "cK3_x:APA91b-SECRETTOKEN";
+    const run = (send: (call: Call) => Response) => fcmSender(json, { fetch: google(send).fetch, now: clock().now }).send(token, notice);
+
+    expect(await run(answer(403, { code: 403, status: "PERMISSION_DENIED", message: "Permission denied" }))).toBe("failed");
+    expect(await run(answer(404, { code: 404, status: "NOT_FOUND", message: "Requested entity was not found." }))).toBe("failed");
+    expect(log.warn).toHaveBeenCalledTimes(2);
+    const lines = log.warn.mock.calls.map((c) => String(c[0]));
+    expect(lines[0]).toContain("http=403");
+    expect(lines[0]).toContain("PERMISSION_DENIED");
+    expect(lines[1]).toContain("http=404");
+    expect(lines[1]).toContain("NOT_FOUND");
+    for (const line of lines) {
+      expect(line).not.toContain("SECRETTOKEN");
+      expect(line).not.toContain("access-");
+      expect(line).not.toContain(notice.body);
+      expect(line).not.toContain("\n");
+    }
+  });
+
+  it("name the detail's error code, and cope with an answer that isn't JSON", async () => {
+    const log = spy();
+    const run = (send: (call: Call) => Response) => fcmSender(json, { fetch: google(send).fetch, now: clock().now }).send("tok", notice);
+    await run(answer(429, { code: 429, status: "RESOURCE_EXHAUSTED", details: [{ errorCode: "QUOTA_EXCEEDED" }] }));
+    await run(() => new Response("<html>", { status: 502 }));
+    const lines = log.warn.mock.calls.map((c) => String(c[0]));
+    expect(lines[0]).toContain("http=429");
+    expect(lines[0]).toContain("RESOURCE_EXHAUSTED");
+    expect(lines[0]).toContain("QUOTA_EXCEEDED");
+    expect(lines[1]).toContain("http=502");
+  });
+
+  it("are not warned about when the token is simply gone", async () => {
+    const log = spy();
+    const send = answer(404, { code: 404, status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] });
+    expect(await fcmSender(json, { fetch: google(send).fetch, now: clock().now }).send("tok", notice)).toBe("gone");
+    expect(log.warn).not.toHaveBeenCalled();
+  });
+
+  it("keep the access token on a 401 about third-party credentials, and drop it on any other", async () => {
+    spy();
+    const third = google(answer(401, { code: 401, status: "UNAUTHENTICATED", details: [{ errorCode: "THIRD_PARTY_AUTH_ERROR" }] }));
+    const a = fcmSender(json, { fetch: third.fetch, now: clock().now });
+    expect(await a.send("tok", notice)).toBe("failed");
+    expect(await a.send("tok", notice)).toBe("failed");
+    expect(third.tokens()).toHaveLength(1);
+
+    const plain = google(answer(401, { code: 401, status: "UNAUTHENTICATED" }));
+    const b = fcmSender(json, { fetch: plain.fetch, now: clock().now });
+    expect(await b.send("tok", notice)).toBe("failed");
+    expect(await b.send("tok", notice)).toBe("failed");
+    expect(plain.tokens()).toHaveLength(2);
   });
 });

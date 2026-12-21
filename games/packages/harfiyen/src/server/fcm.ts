@@ -41,19 +41,26 @@ export function parseServiceAccount(json: string | undefined): ServiceAccount | 
   }
 }
 
-/** The service account's signing key (PEM, PKCS#8) and who it is. */
+/** The service account's signing key (PEM, PKCS#8) and who it is. Failures name the cause, never the key. */
 export async function fcmKeys(json: string): Promise<{ account: ServiceAccount; key: CryptoKey }> {
   const account = parseServiceAccount(json);
   if (!account) throw new Error("not a service account");
-  const body = account.private_key.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
-  const key = await crypto.subtle.importKey(
-    "pkcs8",
-    fromBase64Url(body.replace(/\+/g, "-").replace(/\//g, "_")),
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-  return { account, key };
+  const pem = account.private_key;
+  if (/BEGIN RSA PRIVATE KEY/.test(pem)) throw new Error("private_key is PKCS#1 (BEGIN RSA PRIVATE KEY), PKCS#8 is needed");
+  if (!pem.includes("\n") && pem.includes("\\n")) throw new Error("private_key has escaped newlines (a literal backslash and n)");
+  const body = pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
+  try {
+    const key = await crypto.subtle.importKey(
+      "pkcs8",
+      fromBase64Url(body.replace(/\+/g, "-").replace(/\//g, "_")),
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    return { account, key };
+  } catch (error) {
+    throw new Error(`private_key could not be imported as PKCS#8 RSA (${error instanceof Error ? error.name : "error"})`);
+  }
 }
 
 const encoder = new TextEncoder();
@@ -85,19 +92,24 @@ interface FcmError {
   error?: { status?: string; message?: string; details?: { errorCode?: string; fieldViolations?: { field?: string }[] }[] };
 }
 
-/** Whether FCM's answer to `status` says the registration token itself is no good. */
-async function tokenIsDead(response: Response): Promise<boolean> {
-  if (response.status !== 404 && response.status !== 400) return false;
-  let body: FcmError;
+/** FCM's error body, or null if the answer wasn't one. */
+async function errorOf(response: Response): Promise<FcmError["error"] | null> {
   try {
-    body = (await response.json()) as FcmError;
+    return ((await response.json()) as FcmError).error ?? null;
   } catch {
-    return false;
+    return null;
   }
-  const error = body.error;
-  if (!error) return false;
-  const codes = [error.status, ...(error.details ?? []).map((detail) => detail.errorCode)];
-  if (response.status === 404) return codes.includes("UNREGISTERED");
+}
+
+/** Every name FCM gives an error: its status and each detail's error code. */
+const codesOf = (error: FcmError["error"] | null): string[] =>
+  error ? [error.status, ...(error.details ?? []).map((detail) => detail.errorCode)].filter((code): code is string => typeof code === "string") : [];
+
+/** Whether FCM's answer says the registration token itself is no good. */
+function tokenIsDead(status: number, error: FcmError["error"] | null): boolean {
+  if (!error || (status !== 404 && status !== 400)) return false;
+  const codes = codesOf(error);
+  if (status === 404) return codes.includes("UNREGISTERED");
   // A 400 is the token's fault only when it says so: the rest of the message is ours and always the same shape.
   const field = (error.details ?? []).some((detail) => (detail.fieldViolations ?? []).some((v) => v.field === "message.token"));
   return codes.includes("INVALID_ARGUMENT") && (field || /registration token|device token/i.test(error.message ?? ""));
@@ -110,22 +122,32 @@ export interface FcmDeps {
 }
 
 export interface Fcm {
+  /** Whether the service account's key could be imported; false (after one logged line) if not. */
+  ready(): Promise<boolean>;
   /** Sends one notice to one registration token; never throws. */
   send(token: string, notice: Notice): Promise<FcmResult>;
 }
 
 /**
- * A sender for one service account. The access token is kept (for the life
+ * A sender for one service account. The key is imported once, as the sender
+ * is made; if that fails the cause is logged once and `ready()` says false.
+ * The access token is kept (for the life
  * of this sender: in the Worker, one per isolate) until five minutes before
  * it ends, and callers asking while one is being fetched share that fetch.
  */
 export function fcmSender(json: string, deps: FcmDeps): Fcm {
-  let keys: Promise<{ account: ServiceAccount; key: CryptoKey }> | null = null;
+  const keys = fcmKeys(json);
+  const usable = keys.then(
+    () => true,
+    (error: unknown) => {
+      console.error(`harfiyen fcm: service account key unusable, notices to the phone app are off: ${error instanceof Error ? error.message : "unknown cause"}`);
+      return false;
+    },
+  );
   let cached: { token: string; until: number } | null = null;
   let pending: Promise<string> | null = null;
 
   const fetchToken = async (): Promise<string> => {
-    keys ??= fcmKeys(json);
     const now = deps.now();
     const assertion = await signedAssertion(await keys, now);
     const response = await deps.fetch(TOKEN_URL, {
@@ -150,23 +172,37 @@ export function fcmSender(json: string, deps: FcmDeps): Fcm {
   };
 
   return {
+    ready: () => usable,
     async send(token, notice) {
       try {
         const access = await accessToken();
-        const { account } = await keys!;
+        const { account } = await keys;
         const response = await deps.fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
           method: "POST",
           headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" },
           body: JSON.stringify(fcmMessage(token, notice)),
         });
         if (response.ok) return "sent";
-        // The access token was refused: the next send gets a fresh one.
-        if (response.status === 401) cached = null;
-        return (await tokenIsDead(response)) ? "gone" : "failed";
-      } catch {
+        const error = await errorOf(response);
+        const codes = codesOf(error);
+        // The access token was refused: the next send gets a fresh one. (THIRD_PARTY_AUTH_ERROR is about
+        // the APNs or web-push credentials in the Firebase project, not ours; a fresh token wouldn't help.)
+        if (response.status === 401 && !codes.includes("THIRD_PARTY_AUTH_ERROR")) cached = null;
+        if (tokenIsDead(response.status, error)) return "gone";
+        console.warn(`harfiyen fcm: send failed http=${response.status} status=${error?.status ?? "-"} code=${(error?.details ?? []).map((d) => d.errorCode).filter(Boolean).join(",") || "-"}`);
+        return "failed";
+      } catch (error) {
         // A notice that doesn't go out is a notice missed, nothing more.
+        console.warn(`harfiyen fcm: send failed: ${error instanceof Error ? error.message : "unknown cause"}`);
         return "failed";
       }
     },
   };
+}
+
+/** A sender for the secret, or null if there is none, it isn't a service account, or its key can't be imported. */
+export async function usableSender(json: string | undefined, deps: FcmDeps): Promise<Fcm | null> {
+  if (!parseServiceAccount(json)) return null;
+  const sender = fcmSender(json!, deps);
+  return (await sender.ready()) ? sender : null;
 }

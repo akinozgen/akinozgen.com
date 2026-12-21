@@ -5,7 +5,7 @@ import { newCode } from "../codes.ts";
 import { codesOf, type ErrorCode, isSecret, MAX_SUMMARY, playersOf, PROTOCOL, versionOf } from "../protocol.ts";
 import type { HarfiyenEnv } from "./env.ts";
 import { forgetRooms, historyOf, roomsOf } from "./records.ts";
-import { AVATAR_HEADER, fcmFrom, NAME_HEADER, PLAYER_HEADER, vapidFrom } from "./room.ts";
+import { AVATAR_HEADER, fcmSettled, NAME_HEADER, PLAYER_HEADER, vapidFrom } from "./room.ts";
 
 export type { HarfiyenEnv } from "./env.ts";
 export { HarfiyenLobby } from "./lobby.ts";
@@ -67,7 +67,7 @@ export async function routeHarfiyen(request: Request, env: HarfiyenEnv): Promise
     return keys ? json({ key: (await keys).publicKey }) : json({ error: "yok" }, 404);
   }
   // Whether the phone app can ask for notices: a yes or a no, nothing secret in it.
-  if (path === "/fcm") return fcmFrom(env) ? json({ on: true }) : json({ error: "yok" }, 404);
+  if (path === "/fcm") return (await fcmSettled(env)) ? json({ on: true }) : json({ error: "yok" }, 404);
   if (!originAllowed(request, url)) return json({ error: "origin" }, 403);
 
   const room = /^\/ws\/oda\/([23456789ABCDEFGHJKMNPQRSTVWXYZ]{6})$/.exec(path);
