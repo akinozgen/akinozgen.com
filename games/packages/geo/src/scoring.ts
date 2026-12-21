@@ -1,7 +1,7 @@
 import type { BorderGraph } from "./graph.ts";
 
 /**
- * How a guess is marked, following Travle's rule that quality is measured
+ * How a guess is marked. Quality is measured
  * against the guesses already made, not against the shortest route.
  */
 export type GuessMark =

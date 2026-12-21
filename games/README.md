@@ -3,8 +3,8 @@
 The small browser games served under [akinozgen.com/games](https://akinozgen.com/games).
 
 - **ortak** — five Turkish phrases with the same first word missing. Each miss reveals the next clue. Daily and endless modes. See [the word bank](packages/ortak/README.md).
-- **travelle** — a clone of [travle.earth](https://travle.earth): name the
-  countries that link a start country to an end country by land.
+- **travelle** — a daily geography game: name the countries that link a
+  start country to an end country by land.
 - **vexle** — a daily flag game: every guess turns over one tile of the flag,
   and a compass points from your last guess towards the answer.
 - **tessle** — a daily map jigsaw: a handful of neighbouring countries,

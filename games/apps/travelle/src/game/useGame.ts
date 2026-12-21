@@ -7,7 +7,7 @@ import type { Puzzle } from "./puzzle.ts";
 import { deviceStats, type Kind, localStatsKey, movesOf, shownRecord } from "./records.ts";
 import { isRegion } from "./regions.ts";
 
-/** The hints Travle offers, in the order they're shown. */
+/** The hints the game offers, in the order they're shown. */
 export type Hint = HintName;
 export const HINTS: Hint[] = ["neighbours", "next-outline", "all-outlines", "initials"];
 

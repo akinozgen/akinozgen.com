@@ -16,8 +16,8 @@ describe("guess budget", () => {
   });
 });
 
-// Travle documents this exact walkthrough on its rules page, so it doubles as
-// the specification for the scoring rules.
+// The rules walk through this exact example, so it doubles as the
+// specification for the scoring rules.
 describe("Spain to Austria, the worked example from the rules", () => {
   it("needs two guesses at the start", () => {
     expect(graph.solve("spain", "austria").cost).toBe(2);

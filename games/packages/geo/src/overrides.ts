@@ -1,6 +1,5 @@
 /**
  * Hand-curated exceptions. Everything else is derived from Natural Earth geometry.
- * Mirrors the ruleset Travle documents on its /extra_info page.
  */
 
 /**
@@ -151,9 +150,8 @@ export const BRIDGES: BridgeRule[] = [
     to: { region: "Canada", at: [-75.0, 80.0] }, // Ellesmere Island
   },
 
-  // Not in Travle's published table, but they are fixed road links and leaving
-  // them out strands two otherwise playable countries. Drop these two entries
-  // to fall back to Travle's exact connection set.
+  // The next two are fixed road links: leaving them out strands two
+  // otherwise playable countries.
   {
     note: "Johor–Singapore Causeway",
     from: { region: "Singapore", at: [103.82, 1.35] },
@@ -176,7 +174,7 @@ export const BRIDGES: BridgeRule[] = [
 /**
  * Island hopping needs no list. A region's detached landmasses may be joined
  * only when nothing else already links them, and that single condition
- * reproduces Travle's whole exception table:
+ * gives the whole exception table:
  *
  *   allowed   Indonesia's islands, Malaysia's two halves, Northern Ireland to
  *             Great Britain, Canada's Arctic islands (which is what makes the

@@ -114,7 +114,7 @@ export function MapView({
   windowRef,
 }: {
   shown: Shown[];
-  /** Draw every country's borders as context — Travle's second hint. */
+  /** Draw every country's borders as context — the second hint. */
   worldOutline?: boolean;
   /** Light the finished chain up, start to end. */
   celebrate?: boolean;

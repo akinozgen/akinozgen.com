@@ -2,7 +2,7 @@
 export const LANGUAGES = ["en", "tr", "de", "es", "fr"] as const;
 export type Language = (typeof LANGUAGES)[number];
 
-/** A playable entity in the game: a country, or a region Travle treats separately. */
+/** A playable entity in the game: a country, or a region the game treats separately. */
 export interface Region {
   id: string;
   /** The country's name in each language; `names.en` is what ids derive from. */

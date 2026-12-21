@@ -58,7 +58,7 @@ describe("exclaves do not create borders", () => {
   });
 
   it("does not route Spain into Morocco through Ceuta or Melilla", () => {
-    // Ceuta and Melilla do touch Morocco, and Travle allows a route to begin
+    // Ceuta and Melilla do touch Morocco, and the rules let a route begin
     // or end in an exclave — so the two count as neighbours at the endpoints.
     // What must not happen is a route crossing from Europe into Africa through
     // them, because no land joins them to mainland Spain.
