@@ -10,6 +10,15 @@ export interface Game {
 /** Everything under /games. The sources live in this repo under games/. */
 export const games: Game[] = [
   {
+    slug: "bora",
+    name: "Bora · Gece Vardiyası",
+    tagline: "the night shift",
+    description:
+      "A pixel adventure in two parts. Find the missing fuse in Depo 07 and get the shutter up, then round up three cats on the waterfront and hold the pier until the last ferry comes in. Your flashlight is the only thing the shadows mind.",
+    year: "2026",
+    tags: ["adventure", "in Turkish", "WebGL"],
+  },
+  {
     slug: "ortak",
     name: "ortak",
     tagline: "five clues, one word",

@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- It is always night here: the page keeps to the dark theme whatever the player picked in the other games. -->
+<html lang="tr" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Bora · Gece Vardiyası</title>
+    <meta name="description" content="Depoda kayıp sigortayı bul, kepengi aç, üç kediyi son vapura yetiştir. Fenerin gölgelere karşı tek silahın." />
+    <meta property="og:title" content="Bora · Gece Vardiyası" />
+    <meta property="og:description" content="Depoda kayıp sigortayı bul, kepengi aç, üç kediyi son vapura yetiştir. Fenerin gölgelere karşı tek silahın." />
+    <meta name="theme-color" content="#0e1626" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffce62' opacity='.45' d='M10 5h2V4h2V3h2v10h-2v-1h-2v-1h-2z'/%3E%3Cpath fill='%23ffce62' d='M8 5h2v6H8z'/%3E%3Cpath fill='%23fe6253' d='M0 6h6V5h2v6H6v-1H0z'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div class="app">
+      <div id="bar"></div>
+      <main class="stage">
+        <div id="load">GECE VARDİYASI &nbsp; · &nbsp; Yükleniyor…</div>
+        <canvas id="world"></canvas>
+        <canvas id="ui" tabindex="0" aria-label="WASD ile yürü, fareyle bak. Shift ile koş, F ile feneri aç ve kapat, E ile etkileş, sahilde sol tıkla ışık at, boşlukla kaç, Esc ile duraklat."></canvas>
+      </main>
+      <footer class="credits">
+        <a href="/games/">akinozgen.com/games</a>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

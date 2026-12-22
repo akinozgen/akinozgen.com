@@ -1,0 +1,557 @@
+/* The frame every game of the family wears, in its dark palette only. */
+:root {
+  --bg: #131519;
+  --surface: #181b22;
+  --line: #2e333b;
+  --ink: #e9e6e1;
+  --ink-soft: #9aa0a8;
+  --accent: #7a95ff;
+  --start: #b294ff;
+  --end: #45dcef;
+  --chain: #4fca6a;
+  --detour: #f0a344;
+  --wrong: #ef6a5d;
+  --space: #0e1626;
+  --space-far: #04070d;
+  --grid-dot: rgb(160 190 230 / 7%);
+  --panel: color-mix(in srgb, var(--surface) 78%, transparent);
+  --panel-solid: #1b1f27;
+  --panel-line: color-mix(in srgb, #fff 9%, transparent);
+  --panel-shadow: 0 18px 50px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 25%);
+  --warn-text: #f0a344;
+  --win-text: #63e07f;
+  color-scheme: dark;
+  --radius: 12px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  min-height: 100%;
+  background: radial-gradient(ellipse at 50% 0%, var(--space), var(--space-far)) fixed;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  color: var(--ink);
+  font:
+    15px/1.55 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.6px);
+  background-size: 26px 26px;
+  background-attachment: fixed;
+}
+
+.muted {
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+:where(button, input, select, a):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* --- frame --- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: max(14px, env(safe-area-inset-top)) 28px max(10px, env(safe-area-inset-bottom));
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand__mark {
+  width: 30px;
+  height: 30px;
+  flex: none;
+}
+
+.brand__name {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 850;
+  letter-spacing: -0.05em;
+  line-height: 1;
+  color: var(--accent);
+}
+
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .brand__name {
+    background: linear-gradient(105deg, var(--start), var(--accent) 40%, var(--end) 75%, var(--chain));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.brand__tag {
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.modes {
+  display: flex;
+  gap: 2px;
+  /* The middle of the room between the name and the buttons. */
+  margin-inline: auto;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.modes__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 16px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 150ms ease,
+    background 150ms ease;
+}
+
+.modes__tab:hover:not(.is-on) {
+  color: var(--ink);
+}
+
+.modes__tab.is-on {
+  color: #fff;
+  background: var(--accent);
+}
+
+:root[data-theme="dark"] .modes__tab.is-on {
+  color: #0b1020;
+}
+
+.topbar__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/*
+ * The account's round button, in the same place in every game: on a wide
+ * screen the first of the tools, at their spacing; on a phone at the end of
+ * the switch's row (see below).
+ */
+.topbar__account {
+  display: flex;
+  margin-right: -4px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--panel-line);
+  border-radius: 999px;
+  box-shadow: var(--panel-shadow);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  cursor: pointer;
+  text-decoration: none;
+  transition:
+    color 150ms ease,
+    transform 90ms ease;
+}
+
+.icon-button {
+  width: 38px;
+  padding: 0;
+}
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-button:hover {
+  color: var(--accent);
+}
+
+.icon-button:active {
+  transform: scale(0.96);
+}
+
+.credits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  margin-top: 10px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.credits a {
+  color: inherit;
+}
+
+/* --- the game --- */
+
+#bar {
+  min-height: 38px;
+}
+
+.brand__beam {
+  fill: var(--detour);
+  opacity: 0.45;
+}
+
+.brand__lens {
+  fill: var(--detour);
+}
+
+.brand__body {
+  fill: var(--wrong);
+}
+
+.brand__home {
+  display: none;
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.modes__tab {
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin-top: 14px;
+  overflow: hidden;
+  background: #070b17;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--panel-line);
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  image-rendering: pixelated;
+  outline: none;
+  cursor: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#load {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: 0 20px;
+  text-align: center;
+  font: 16px monospace;
+  letter-spacing: 0.2em;
+  background: #090e19;
+}
+
+/* --- help --- */
+
+.sheet {
+  width: min(460px, 92%);
+  max-height: 88dvh;
+  padding: 0;
+  color: var(--ink);
+  background: var(--panel-solid);
+  border: 1px solid var(--panel-line);
+  border-radius: 22px;
+  box-shadow: var(--panel-shadow);
+  animation: rise-in 0.23s ease;
+}
+
+.sheet::backdrop {
+  background: rgb(8 16 39 / 0.54);
+  backdrop-filter: blur(5px);
+}
+
+.sheet-inner {
+  padding: 24px;
+}
+
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet h2 {
+  margin: 0;
+  letter-spacing: -0.03em;
+}
+
+.sheet .icon-button {
+  font-size: 24px;
+  box-shadow: none;
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 6px 18px;
+  margin: 18px 0;
+}
+
+.keys div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.keys dt {
+  flex: none;
+  min-width: 58px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  background: color-mix(in srgb, var(--ink-soft) 14%, transparent);
+  border-radius: 6px;
+}
+
+.keys dd {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+@media (max-width: 880px) {
+  .app {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .brand__tag {
+    display: none;
+  }
+
+  /* The switch takes a row of its own under the name and the tools, with the account at its end. */
+  .topbar {
+    flex-wrap: wrap;
+  }
+
+  .modes {
+    order: 3;
+    /* Too wide for the first row, with room left for the account beside it. */
+    flex: 1 0 calc(100% - 52px);
+    margin-inline: 0;
+    justify-content: stretch;
+  }
+
+  .topbar__account {
+    order: 4;
+    margin-right: 0;
+  }
+
+  .modes__tab {
+    flex: 1;
+    justify-content: center;
+  }
+}
+@media (max-width: 420px) {
+  .brand {
+    gap: 7px;
+  }
+
+  .brand__mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .brand__name {
+    font-size: 24px;
+  }
+
+  .topbar__tools {
+    gap: 4px;
+  }
+
+  .topbar .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+}
+/* The narrowest phones: still the name and the tools on one row. */
+@media (max-width: 350px) {
+  .app {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .topbar {
+    column-gap: 8px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand__mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .brand__name {
+    font-size: 21px;
+  }
+
+  .topbar .icon-button {
+    width: 32px;
+    height: 32px;
+  }
+
+  .modes__tab {
+    padding: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+/* Phones: the game goes edge to edge. */
+@media (max-width: 880px) {
+  .stage {
+    margin-inline: -16px;
+    border-radius: 0;
+  }
+}
+
+/* A phone on its side: height is what's scarce, so one thin row, and the way back to the games moves into it. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .app {
+    padding: max(6px, env(safe-area-inset-top)) 0 0;
+  }
+
+  .topbar {
+    flex-wrap: nowrap;
+    padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
+  }
+
+  #bar {
+    min-height: 34px;
+  }
+
+  .brand__name {
+    font-size: 22px;
+  }
+
+  .brand__mark {
+    width: 24px;
+    height: 24px;
+  }
+
+  .brand__home {
+    display: inline;
+    margin-left: 6px;
+  }
+
+  .modes {
+    order: 0;
+    flex: none;
+    margin-inline: auto;
+    padding: 2px;
+  }
+
+  .modes__tab {
+    height: 28px;
+  }
+
+  .topbar__account {
+    order: 0;
+  }
+
+  .topbar .icon-button {
+    width: 34px;
+    height: 34px;
+  }
+
+  .stage {
+    margin: 6px 0 0;
+    border-radius: 0;
+  }
+
+  .credits,
+  .brand__tag {
+    display: none;
+  }
+}

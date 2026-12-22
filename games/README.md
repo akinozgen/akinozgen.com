@@ -2,6 +2,9 @@
 
 The small browser games served under [akinozgen.com/games](https://akinozgen.com/games).
 
+- **Bora · Gece Vardiyası** (`bora`) — a pixel adventure in Turkish: a fuse to
+  find in a warehouse, then three cats to get onto the last ferry. Plain JS and
+  Three.js in the family's frame; see [apps/bora/README.md](apps/bora/README.md).
 - **ortak** — five Turkish phrases with the same first word missing. Each miss reveals the next clue. Daily and endless modes. See [the word bank](packages/ortak/README.md).
 - **travelle** — a daily geography game: name the countries that link a
   start country to an end country by land.
@@ -41,6 +44,7 @@ countries dropped, and a route length you choose.
 | `packages/harfiyen` | harfiyen's engine: word lists, move generator, rules, the computer  |
 | `apps/harfiyen`  | harfiyen — React + Vite                                               |
 | `apps/belediye`  | Çaylar Belediyeden — TypeScript + Vite                                |
+| `apps/bora`      | Bora · Gece Vardiyası — plain JS + Three.js, with a React top bar      |
 
 ## Commands
 
