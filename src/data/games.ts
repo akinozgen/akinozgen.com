@@ -10,6 +10,15 @@ export interface Game {
 /** Everything under /games. The sources live in this repo under games/. */
 export const games: Game[] = [
   {
+    slug: "deutschlab",
+    name: "deutschlab",
+    tagline: "der, die, das",
+    description:
+      "Learn which German nouns take der, die or das in short lessons, then put it to work: sort words by article, add the plural endings, and keep up with two arcade games. Explained in Turkish, played in German.",
+    year: "2026",
+    tags: ["language", "in Turkish", "German"],
+  },
+  {
     slug: "bora",
     name: "Bora · Gece Vardiyası",
     tagline: "the night shift",

@@ -1,0 +1,89 @@
+/*
+ * The game in the family frame of akinozgen.com/games (index.html?cerceve=1
+ * loads this after the game's own sheet, so these :root values win).
+ *
+ * Mostly tokens: the game's class names may change, its tokens are the
+ * contract, and the canvas of the arcade games reads only tokens. The few
+ * component rules below are scoped to html.cerceve.
+ *
+ * Off limits by that contract: --der, --die, --das and --on-paint. Colour
+ * means gender in this game, so the family's blue accent stays out of it and
+ * the strong fill is ink, as in the game itself.
+ */
+
+:root {
+  /* Opaque, though the page shows the frame through (see html.cerceve below):
+     the game mixes gender colours into it, and the canvas paints with it.
+     The middle of the frame's sky, so those mixes sit on what is around them. */
+  --bench: light-dark(#cfdbe3, #0a1019);
+  /* The family's panel, solid: the canvas fills with it, and a choice or a
+     tile sits on it inside other surfaces. The big surfaces get the glass below. */
+  --panel: light-dark(#fbfcfd, #1b1f27);
+  /* A word not yet learned: the family's warm paper, a step off the panel so
+     the Turkish and the German side of a matching round stay apart. */
+  --raw: light-dark(#f8f2e6, #2f2b27);
+  --raw-edge: light-dark(#e2d8c4, #463f38);
+  /* The family's warm ink. It is also the fill of a right answer. */
+  --ink: light-dark(#1b1917, #e9e6e1);
+  /* The family's ink-soft, a shade darker in light: 4.5:1 on the bench. */
+  --muted: light-dark(#5e5951, #9aa0a8);
+  --on-ink: light-dark(#fbfaf7, #131519);
+  /* Outlines of controls (quiet buttons, fields, the switch off): 3:1 on the bench. */
+  --line: light-dark(#7a756d, #6f7680);
+  /* Tracks and dividers, see-through so they read the same on the bench and on a panel. */
+  --empty: light-dark(rgb(27 25 23 / 13%), rgb(233 230 225 / 11%));
+  /* --miss is the game's own magenta: the family's red would read as die,
+     its violet as der for many colour-blind players. */
+  /* The family's type for the interface; German keeps its Semi Condensed face,
+     which the canvas also draws with, for long nouns in narrow pieces. */
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --german: "Sofia Sans Semi Condensed", "Sofia Sans", system-ui, sans-serif;
+
+  /* The family's hairline round a panel. */
+  --aile-line: light-dark(rgb(27 25 23 / 9%), rgb(255 255 255 / 9%));
+}
+
+/* light-dark() takes colours only, so the shadow follows the scheme the old way.
+   The two dark copies must stay identical. */
+html.cerceve {
+  --aile-shadow: 0 18px 50px rgb(30 50 70 / 16%), 0 2px 6px rgb(30 50 70 / 8%);
+  /* The game's big surfaces (the day's card beside the wall, the answer
+     panel, the question) take this as their shadow: the family's panel, a
+     hairline and a soft shadow, over the game's solid --panel. */
+  --panel-shadow:
+    inset 0 0 0 1px var(--aile-line),
+    var(--aile-shadow);
+}
+@media (prefers-color-scheme: dark) {
+  html.cerceve:not([data-theme="light"]) {
+    --aile-shadow: 0 18px 50px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 25%);
+  }
+}
+html.cerceve[data-theme="dark"] {
+  --aile-shadow: 0 18px 50px rgb(0 0 0 / 45%), 0 2px 6px rgb(0 0 0 / 25%);
+}
+
+/* The frame's sky and survey grid show through the iframe (both documents
+   share one color-scheme, so the browser paints no backdrop of its own).
+   Matching it instead could not keep the dots in step with the frame's. */
+html.cerceve,
+html.cerceve body {
+  background: transparent;
+}
+
+/* The strip under a phone's status bar: in the frame there is none. */
+html.cerceve body::before {
+  content: none;
+}
+
+/* The family's headings are tight; the game's are system type at 21 to 24 px now. */
+html.cerceve :is(h1, h2) {
+  letter-spacing: -0.015em;
+}
+
+/* The sheet and the arcade's board have no shadow token: the same edge, set here. */
+html.cerceve :is(.sheet, .arcade canvas) {
+  box-shadow:
+    inset 0 0 0 1px var(--aile-line),
+    var(--aile-shadow);
+}

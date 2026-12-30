@@ -2,6 +2,10 @@
 
 The small browser games served under [akinozgen.com/games](https://akinozgen.com/games).
 
+- **deutschlab** — German articles for Turkish speakers: short lessons on der,
+  die and das, then games to practise them. The game is built in its own
+  repository and runs here in a same-origin iframe inside the family's frame;
+  see [apps/deutschlab/README.md](apps/deutschlab/README.md).
 - **Bora · Gece Vardiyası** (`bora`) — a pixel adventure in Turkish: a fuse to
   find in a warehouse, then three cats to get onto the last ferry. Plain JS and
   Three.js in the family's frame; see [apps/bora/README.md](apps/bora/README.md).
@@ -45,6 +49,7 @@ countries dropped, and a route length you choose.
 | `apps/harfiyen`  | harfiyen — React + Vite                                               |
 | `apps/belediye`  | Çaylar Belediyeden — TypeScript + Vite                                |
 | `apps/bora`      | Bora · Gece Vardiyası — plain JS + Three.js, with a React top bar      |
+| `apps/deutschlab` | deutschlab's frame — React + Vite, the game itself in an iframe       |
 
 ## Commands
 

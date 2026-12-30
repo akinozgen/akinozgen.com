@@ -151,15 +151,16 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
         <p>
           Bu metin akinozgen.com alan adındaki sayfaları ve <code>/games/</code> altındaki oyunları kapsar:
           travelle, vexle, tessle, sizele ve ortak (günlük bulmacalar ve sonsuz mod), harfiyen (bilgisayara karşı ya da
-          çevrimiçi başka oyunculara karşı oynanan kelime oyunu), Çaylar Belediyeden (tek kişilik kart oyunu) ve
-          Bora · Gece Vardiyası (tek kişilik macera oyunu).
+          çevrimiçi başka oyunculara karşı oynanan kelime oyunu), Çaylar Belediyeden (tek kişilik kart oyunu),
+          Bora · Gece Vardiyası (tek kişilik macera oyunu) ve deutschlab (Almanca artikel dersleri ve oyunları).
           İlgili kişiler; siteyi ziyaret edenler, oyun oynayanlar, hesap açanlar ve veri sorumlusuna yazanlardır.
         </p>
         <ul class="plain">
           <li>
-            <strong>Tamamen tarayıcıda çalışanlar:</strong> Çaylar Belediyeden, Bora · Gece Vardiyası ve harfiyen'in
-            bilgisayara karşı modu oyun verisini sunucuya göndermez. Çaylar Belediyeden yalnızca seslendirme dosyalarını
-            assets.akinozgen.com'dan (Cloudflare) indirir.
+            <strong>Tamamen tarayıcıda çalışanlar:</strong> Çaylar Belediyeden, Bora · Gece Vardiyası, deutschlab ve
+            harfiyen'in bilgisayara karşı modu oyun verisini sunucuya göndermez. Çaylar Belediyeden yalnızca seslendirme
+            dosyalarını assets.akinozgen.com'dan (Cloudflare) indirir. deutschlab Almanca kelimeleri tarayıcının kendi
+            konuşma özelliğiyle seslendirir; bazı tarayıcılar bunun için üreticisinin çevrimiçi hizmetini kullanır.
           </li>
           <li>
             <strong>Sunucuya soranlar:</strong> günlük bulmacalar, cevabı tarayıcıya göndermeden her tahmini
@@ -750,7 +751,8 @@ const n = (id: (typeof toc)[number][0]): string => String(toc.findIndex(([key]) 
                   Tema tercihi; her oyunun ayarları, süren oyunları, ilerlemesi ve istatistikleri; harfiyen'de ses ve
                   bildirim tercihi ile bildirim aboneliğinin bir kopyası; hesaplardan önce harfiyen'i çevrimiçi
                   oynadıysanız o tarayıcıya özgü rastgele bir cihaz anahtarı ve o zamanki oyun adınız; Çaylar
-                  Belediyeden oyununun kayıtları; Bora'nın rekoru.
+                  Belediyeden oyununun kayıtları; Bora'nın rekoru; deutschlab'ın ilerlemesi, istatistikleri ve
+                  ayarları.
                 </td>
                 <td data-label="Silinme">
                   Siz tarayıcının site verilerini silene kadar. Günlük bulmacalar eski günlerin kayıtlarını kendileri

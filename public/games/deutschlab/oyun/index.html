@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#DDE4E8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#12181E" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="Almanca artikelleri kısa derslerle öğreten oyun." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Artikel</title>
+    <!-- In the frame of a website: the theme before the first paint, and the look of the site over ours.
+         vite.config.ts puts this script behind our own style sheet. -->
+    <script type="module" crossorigin src="./assets/index-D0UJibe7.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CZ_A4IFB.css">
+    <script id="cerceve">
+      if (new URLSearchParams(location.search).get('cerceve') === '1') {
+        document.documentElement.classList.add('cerceve')
+        try {
+          const theme = JSON.parse(localStorage.getItem('games:theme:v1'))
+          if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
+        } catch {}
+        document.write('<link rel="stylesheet" href="../aile.css">')
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
