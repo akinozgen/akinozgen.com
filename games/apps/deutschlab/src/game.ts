@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { routeOf } from "./sections.ts";
 
-/** The game's build, next to this page: same origin, so it keeps its save in this site's storage. */
-export const GAME_SRC = `${import.meta.env.BASE_URL}oyun/index.html?cerceve=1`;
+/**
+ * The game's build, next to this page: same origin, so it keeps its save in
+ * this site's storage. The folder, not its index.html: the site answers
+ * that with a redirect to the folder.
+ */
+export const GAME_SRC = `${import.meta.env.BASE_URL}oyun/?cerceve=1`;
 
 /**
  * The frame's hold on the game in the iframe. Same origin, so no messages:
